@@ -23,6 +23,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import composer
+import kv_engine
 import qa
 
 
@@ -115,8 +116,15 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
     return f'<svg viewBox="0 0 1060 540" style="width:100%;height:100%;display:block">{"".join(elems)}</svg>'
 
 
-def build_untra_9slide_deck(project_dir: Path) -> dict:
+def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None, force: bool = False) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
+    if not gate1_only and not force and not kv_engine.is_kv_approved(event):
+        raise PermissionError(
+            "[GATE 1 CHẶN] Chưa duyệt Key Visual! Quy trình bắt buộc:\n"
+            "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) trình duyệt.\n"
+            "  2) Khi khách/quản lý chốt duyệt, chạy `eda kv approve <project_dir> --note \"Đã duyệt KV\"`.\n"
+            "  3) Sau đó mới chạy `eda untra-deck <project_dir>` để áp KV vào Sân khấu 3D, Photobooth & POSM."
+        )
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
     brand = event.get("brand") or {}
@@ -156,8 +164,14 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
 
     kv_bg_uri = _b64(_resolve_asset(project_dir, kv.get("background_image")))
     logo_uri = _b64(_resolve_asset(project_dir, brand.get("logo")))
+    milestone_logo_uri = _b64(_resolve_asset(project_dir, untra.get("milestone_logo_image")))
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
-    stage_uri = _b64(_resolve_asset(project_dir, untra.get("ballroom_3d")) or (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png").exists() else (default_venues / "stage-auditorium.jpg"))
+    stage_src = (
+        _resolve_asset(project_dir, untra.get("ballroom_3d"))
+        or _resolve_asset(project_dir, untra.get("venue_photo"))
+        or ((project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png").exists() else (default_venues / "stage-auditorium.jpg"))
+    )
+    stage_uri = _b64(stage_src)
     foyer_uri = _b64(_resolve_asset(project_dir, untra.get("foyer_3d")) or (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png").exists() else (default_venues / "lobby-luxury.jpg"))
 
     primary = theme["primary"]
@@ -170,6 +184,11 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
         if logo_uri
         else f'<div class="client-mark">{client_name}</div>'
     )
+    concept_emblem_html = (
+        f'<img src="{milestone_logo_uri}" style="max-width:440px;max-height:280px;object-fit:contain;filter:drop-shadow(0 12px 24px rgba(0,0,0,0.18));">'
+        if milestone_logo_uri
+        else f'<div class="big-emblem">{milestone}<span>{milestone_sub}</span></div>'
+    )
 
     kv_bg_css = f"background-image:linear-gradient({kv.get('overlay','rgba(6,11,25,0.28)')}, {kv.get('overlay','rgba(6,11,25,0.28)')}), url('{kv_bg_uri}');background-size:cover;background-position:center;" if kv_bg_uri else f"background:linear-gradient(135deg,{bg_dark},{theme['bg_alt']});"
 
@@ -177,12 +196,16 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
         sz_m = "54px" if compact else "112px"
         sz_t = "14px" if compact else "28px"
         sz_k = "10px" if compact else "16px"
+        emblem_block = (
+            f'<img src="{milestone_logo_uri}" style="max-height:{"110px" if compact else "290px"};max-width:70%;object-fit:contain;filter:drop-shadow(0 10px 28px rgba(0,0,0,0.55));">'
+            if milestone_logo_uri
+            else f'<div class="kv-emblem" style="font-size:{sz_m}">{milestone}</div><div class="kv-emblem-sub" style="font-size:{sz_k}">{milestone_sub}</div>'
+        )
         return (
             f'<div class="kv-art" style="{kv_bg_css}">'
             f'  <div class="kv-top" style="font-size:{sz_k}"><strong>{client_name}</strong> <span>|</span> {kicker}</div>'
             f'  <div class="kv-mid">'
-            f'    <div class="kv-emblem" style="font-size:{sz_m}">{milestone}</div>'
-            f'    <div class="kv-emblem-sub" style="font-size:{sz_k}">{milestone_sub}</div>'
+            f'    {emblem_block}'
             f'    <div class="kv-slogan" style="font-size:{sz_t}">{tagline}</div>'
             f'  </div>'
             f'</div>'
@@ -200,7 +223,7 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
             <div class="s1-hero">
               <div class="s1-left">
                 {brand_logo_html}
-                <div class="big-emblem">{milestone}<span>{milestone_sub}</span></div>
+                {concept_emblem_html}
               </div>
               <div class="s1-right" style="{kv_bg_css}"></div>
             </div>
@@ -436,7 +459,7 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
         </section>""",
     ]
 
-    doc = f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
+    doc_head = f"""<!doctype html><html lang="vi"><head><meta charset="utf-8">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Montserrat:wght@800;900&display=swap">
     <style>
       @page {{ size: 1920px 1080px; margin: 0; }}
@@ -570,21 +593,34 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
       .inv-r p{{font-size:13px;line-height:1.45;color:#E2E8F0;}}
       .envelope{{height:250px;border-radius:10px;position:relative;overflow:hidden;box-shadow:0 16px 34px rgba(0,0,0,0.38);border:2px solid rgba(255,255,255,0.2);}}
       .env-flap{{position:absolute;top:0;left:0;right:0;height:55%;background:rgba(255,255,255,0.12);clip-path:polygon(0 0, 100% 0, 50% 100%);border-bottom:2px solid rgba(255,255,255,0.25);}}
-    </style></head><body>{"".join(slides_html)}</body></html>"""
+    </style></head><body>"""
 
-    out_dir = project_dir / "output" / "untra-proposal"
+    ver_num = version or int((event.get("kv_approval") or {}).get("version", 1))
+    if gate1_only:
+        slides_to_render = slides_html[:2]
+        slide_names = ["01-concept", "02-key-visual"]
+        out_dir = project_dir / "output" / "gate1-kv" / f"v{ver_num}"
+        pdf_name = f"{ev_code}-gate1-kv-v{ver_num}.pdf"
+        overview_name = f"gate1-kv-v{ver_num}-overview.png"
+    else:
+        slides_to_render = slides_html
+        slide_names = [
+            "01-concept", "02-key-visual", "03-san-khau-spec", "04-phoi-canh-gala",
+            "05-layout-ban-tiec", "06-photobooth-spec", "07-phoi-canh-foyer",
+            "08-standee-3-mau", "09-bo-an-pham-nhan-dien",
+        ]
+        out_dir = project_dir / "output" / "untra-proposal"
+        pdf_name = f"{ev_code}-untra-proposal-9slides.pdf"
+        overview_name = "untra-9slides-overview.png"
+
+    doc = doc_head + "".join(slides_to_render) + "</body></html>"
     png_dir = out_dir / "slides-png"
     png_dir.mkdir(parents=True, exist_ok=True)
     html_path = out_dir / "proposal.html"
     html_path.write_text(doc, encoding="utf-8")
-    pdf_path = out_dir / f"{ev_code}-untra-proposal-9slides.pdf"
+    pdf_path = out_dir / pdf_name
 
     slide_pngs: list[tuple[str, Path]] = []
-    slide_names = [
-        "01-concept", "02-key-visual", "03-san-khau-spec", "04-phoi-canh-gala",
-        "05-layout-ban-tiec", "06-photobooth-spec", "07-phoi-canh-foyer",
-        "08-standee-3-mau", "09-bo-an-pham-nhan-dien",
-    ]
     with sync_playwright() as pw:
         br = pw.chromium.launch()
         pg = br.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
@@ -603,8 +639,10 @@ def build_untra_9slide_deck(project_dir: Path) -> dict:
         )
         br.close()
 
-    sheet = qa.build_contact_sheet(slide_pngs, out_dir / "untra-9slides-overview.png")
+    sheet = qa.build_contact_sheet(slide_pngs, out_dir / overview_name)
     return {
+        "mode": "gate1_kv" if gate1_only else "full_9slides",
+        "version": ver_num,
         "pdf": str(pdf_path),
         "overview": str(sheet) if sheet else None,
         "slides_dir": str(png_dir),

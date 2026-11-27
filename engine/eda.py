@@ -2,13 +2,15 @@
 
 Commands:
   eda presets
-  eda init <project_dir> --name "Tên sự kiện" [--theme luxury_gala|corporate_tech|real_estate_grand|fmcg_festival|medical_summit]
-  eda kv prompt <project_dir> [--style corporate_tech|luxury_gala|real_estate_grand|fmcg_festival|medical_summit|product_launch]
-  eda kv set <project_dir> --bg <ảnh_nền_KV> [--lockup <ảnh_title>] [--overlay "rgba(...)"]
+  eda init <project_dir> --name "Tên sự kiện" [--theme luxury_gala|corporate_tech|real_estate_grand|fmcg_festival|medical_summit|yep_gala_milestone|teambuilding_outdoor]
+  eda kv prompt|logo-prompt <project_dir> [--style ...]
+  eda kv set <project_dir> [--bg <ảnh_KV>] [--milestone-logo <logo_năm>] [--venue-photo <ảnh_sảnh_thật>] [--overlay "rgba(...)"]
+  eda gate1 <project_dir> [--v N]    BƯỚC 1 (Bắt buộc): Xuất Slide 01 Concept (+Logo năm vinh danh) & Slide 02 Master KV để duyệt
+  eda kv approve|reject <project_dir> --note "<lời duyệt / góp ý đổi concept>"
+  eda untra-deck <project_dir>       BƯỚC 2 (Sau khi duyệt KV): Xuất trọn bộ 9 Slide (Sân khấu 3D, Layout, Phối cảnh, Photobooth, Standee, POSM)
   eda adapt <project_dir> [--presets led_main_8x4,backdrop_4x2_5,...] [--cmyk]
-  eda vdp <project_dir> --preset badge_vip_9x13|speaker_slide_16x9|voucher_dl [--data file.csv|file.xlsx] [--from 1 --to 20] [--cmyk]
+  eda vdp <project_dir> --preset badge_vip_9x13|badge_btc_60x90|speaker_slide_16x9|lucky_draw_150x70 [--data file.csv] [--from 1 --to 20] [--cmyk]
   eda pitch <project_dir> [--stage-bg <ảnh_sân_khấu>] [--lobby-bg <ảnh_sảnh>]
-  eda untra-deck <project_dir>       Xuất trọn bộ Pitching Proposal 9 Slide chuẩn Untra Group (YEP / Gala / Vinh danh)
   eda doctor
 """
 
@@ -262,7 +264,7 @@ def cmd_vdp(args: list[str]) -> int:
 
 def cmd_kv(args: list[str]) -> int:
     if len(args) < 2:
-        print("Dùng: eda kv prompt <project_dir> [--style ...]  |  eda kv set <project_dir> --bg <file> [--lockup <file>]")
+        print("Dùng: eda kv prompt|logo-prompt|set|approve|reject <project_dir> [options]")
         return 1
     sub, pdir = args[0], Path(args[1]).resolve()
     rest = args[2:]
@@ -273,17 +275,48 @@ def cmd_kv(args: list[str]) -> int:
         print(f"Overlay gợi ý: {res['recommended_overlay']}\n")
         print(res["prompt"])
         return 0
+    if sub == "logo-prompt":
+        event = json.loads((pdir / "event.json").read_text(encoding="utf-8"))
+        res = kv_engine.build_anniversary_logo_prompt(event)
+        print(f"[ANNIVERSARY / MILESTONE LOGO 3D — {res['milestone']}]\n")
+        print(res["prompt"])
+        return 0
     if sub == "set":
         kv = kv_engine.apply_kv_assets(
             pdir,
             bg_path=_opt(rest, "--bg"),
             lockup_path=_opt(rest, "--lockup"),
+            milestone_logo_path=_opt(rest, "--milestone-logo"),
+            venue_photo_path=_opt(rest, "--venue-photo"),
             overlay=_opt(rest, "--overlay"),
         )
-        print(f"[OK] Đã cập nhật Master KV vào {pdir / 'event.json'}: {kv}")
+        print(f"[OK] Đã cập nhật tài nguyên KV vào {pdir / 'event.json'}: {kv}")
         return 0
-    print("Chỉ hỗ trợ `eda kv prompt` hoặc `eda kv set`.")
+    if sub in ("approve", "reject"):
+        note = _opt(rest, "--note", "")
+        st = kv_engine.set_kv_decision(pdir, approved=(sub == "approve"), note=note)
+        if sub == "approve":
+            print(f"[GATE 1 APPROVED] Đã chốt duyệt Key Visual v{st['version']} ({note}). Đã mở khóa Bước 2 (`eda untra-deck`, `eda adapt`).")
+        else:
+            print(f"[GATE 1 REJECTED] Chưa duyệt KV ({note}). Chuyển sang vòng thiết kế v{st['version']} — sửa Concept/KV và chạy lại `eda gate1`.")
+        return 0
+    print("Chỉ hỗ trợ: prompt, logo-prompt, set, approve, reject.")
     return 1
+
+
+def cmd_gate1(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda gate1 <project_dir> [--v N]")
+        return 1
+    pdir = Path(args[0]).resolve()
+    ver = int(_opt(args, "--v")) if _opt(args, "--v") else None
+    res = untra_deck.build_untra_9slide_deck(pdir, gate1_only=True, version=ver)
+    print(f"[GATE 1 — KEY VISUAL FIRST (v{res['version']})] Đã xuất gói trình duyệt Concept + Master KV:")
+    print(f"     PDF trình duyệt Bước 1: {res['pdf']}")
+    print(f"     Ảnh tổng quan 2 Slide:  {res['overview']}")
+    print(f"     Slide PNG:              {res['slides_dir']}")
+    print("     -> DỪNG CHỜ DUYỆT. Nếu duyệt: `eda kv approve <dir> --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")
+    return 0
 
 
 def cmd_pitch(args: list[str]) -> int:
@@ -308,11 +341,15 @@ def cmd_pitch(args: list[str]) -> int:
 
 def cmd_untra_deck(args: list[str]) -> int:
     if not args:
-        print("Dùng: eda untra-deck <project_dir>")
+        print("Dùng: eda untra-deck <project_dir> [--force]")
         return 1
     pdir = Path(args[0]).resolve()
-    res = untra_deck.build_untra_9slide_deck(pdir)
-    print("[OK] Đã xuất bộ Pitching Proposal 9 Slide chuẩn Untra Group:")
+    try:
+        res = untra_deck.build_untra_9slide_deck(pdir, gate1_only=False, force=("--force" in args))
+    except PermissionError as e:
+        print(str(e))
+        return 2
+    print("[OK] Đã xuất bộ Pitching Proposal 9 Slide chuẩn Untra Group (Bước 2):")
     print(f"     Pitching Deck 9 Slide (PDF): {res['pdf']}")
     print(f"     Bảng tổng quan 9 Slide:      {res['overview']}")
     print(f"     Ảnh từng Slide PNG:          {res['slides_dir']}")
@@ -334,6 +371,8 @@ def main() -> int:
         return cmd_init(rest)
     if cmd == "kv":
         return cmd_kv(rest)
+    if cmd == "gate1":
+        return cmd_gate1(rest)
     if cmd == "adapt":
         return cmd_adapt(rest)
     if cmd == "vdp":

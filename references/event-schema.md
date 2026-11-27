@@ -50,13 +50,21 @@ Mỗi dự án sự kiện lưu toàn bộ cấu hình trong `<project_dir>/even
     "e_invitation_4x5",
     "holding_slide_16x9"
   ],
+  "kv_approval": {
+    "approved": false,
+    "version": 1,
+    "note": "",
+    "history": []
+  },
   "untra_proposal": {
     "milestone_badge": "20 YEARS",
     "milestone_sub": "YEAR END PARTY",
+    "milestone_logo_image": "assets/milestone-logo.png",
     "concept_left_title": "LOGO 20 NĂM YEAR END PARTY",
     "concept_left_body": "Mô tả ý nghĩa biểu tượng kỷ niệm...",
     "concept_right_title": "CONCEPT — VỮNG BƯỚC VƯƠN XA",
     "concept_right_body": "Mô tả thông điệp và tinh thần đêm tiệc...",
+    "venue_photo": "assets/venue-real-hall.jpg",
     "ballroom_3d": "",
     "foyer_3d": "",
     "experience_steps": ["CHECK-IN", "ĐỔI QUÀ", "SELFIE", "LUCKY DRAW", "WISH TREE", "FEEDBACK"],

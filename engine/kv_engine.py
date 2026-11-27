@@ -153,10 +153,31 @@ def build_kv_prompt(event: dict, style_override: str | None = None, ratio: str =
     }
 
 
+def build_anniversary_logo_prompt(event: dict) -> dict:
+    """Build Art Direction prompt for a 3D Anniversary / Milestone Logo (e.g. 10 YEARS, 20 YEARS)."""
+    theme = composer.resolve_theme(event)
+    ev = event.get("event") or {}
+    untra = event.get("untra_proposal") or {}
+    milestone = untra.get("milestone_badge") or "20 YEARS"
+    brand_name = (event.get("brand") or {}).get("name") or ev.get("name") or "CORPORATE"
+    prompt = (
+        f"Design a bespoke 3D sculptural corporate anniversary emblem logo reading '{milestone}' "
+        f"for {brand_name} ({ev.get('name', 'Year End Party & Gala Dinner')}). "
+        f"Style: Sleek glossy 3D metallic and layered gradient bevels in primary color {theme['primary']} "
+        f"and luminous highlight {theme['accent']}, featuring an upward sweeping dynamic ribbon/leaf/wing stroke "
+        f"integrated into the digits symbolizing sustainable growth, breakthrough and triumph, with subtle specular light flares. "
+        f"Composition: Centered isolated emblem on a pure solid clean white background (#FFFFFF) for Concept Slide "
+        f"and Key Visual compositing. Crisp professional agency logo craft, ZERO extra small text or watermarks."
+    )
+    return {"milestone": milestone, "prompt": prompt}
+
+
 def apply_kv_assets(
     project_dir: Path,
     bg_path: str | None = None,
     lockup_path: str | None = None,
+    milestone_logo_path: str | None = None,
+    venue_photo_path: str | None = None,
     overlay: str | None = None,
 ) -> dict:
     cfg_path = project_dir / "event.json"
@@ -164,27 +185,54 @@ def apply_kv_assets(
     assets_dir = project_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)
     kv = event.setdefault("master_kv", {})
+    untra = event.setdefault("untra_proposal", {})
+
+    def _copy_in(src_str: str, target_stem: str) -> str:
+        src = Path(src_str).expanduser().resolve()
+        if not src.exists():
+            raise FileNotFoundError(f"Không tìm thấy file ảnh: {src}")
+        dst = (assets_dir / f"{target_stem}{src.suffix.lower() or '.png'}").resolve()
+        if src != dst:
+            shutil.copy2(src, dst)
+        return f"assets/{dst.name}"
 
     if bg_path:
-        src = Path(bg_path).expanduser().resolve()
-        if not src.exists():
-            raise FileNotFoundError(f"Không tìm thấy ảnh nền KV: {src}")
-        dst = (assets_dir / f"kv-bg{src.suffix.lower() or '.png'}").resolve()
-        if src != dst:
-            shutil.copy2(src, dst)
-        kv["background_image"] = f"assets/{dst.name}"
-
+        kv["background_image"] = _copy_in(bg_path, "kv-bg")
     if lockup_path:
-        src = Path(lockup_path).expanduser().resolve()
-        if not src.exists():
-            raise FileNotFoundError(f"Không tìm thấy ảnh Title Lockup: {src}")
-        dst = (assets_dir / f"kv-lockup{src.suffix.lower() or '.png'}").resolve()
-        if src != dst:
-            shutil.copy2(src, dst)
-        kv["lockup_image"] = f"assets/{dst.name}"
-
+        kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
+    if milestone_logo_path:
+        untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
+    if venue_photo_path:
+        untra["venue_photo"] = _copy_in(venue_photo_path, "venue-real-hall")
     if overlay is not None:
         kv["overlay"] = overlay
 
     cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return kv
+    return {"master_kv": kv, "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)}}
+
+
+def is_kv_approved(event: dict) -> bool:
+    return bool((event.get("kv_approval") or {}).get("approved"))
+
+
+def set_kv_decision(project_dir: Path, approved: bool, note: str = "") -> dict:
+    from datetime import datetime
+
+    cfg_path = project_dir / "event.json"
+    event = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cur = event.get("kv_approval") or {"approved": False, "version": 1, "history": []}
+    ver = int(cur.get("version", 1))
+    history = list(cur.get("history") or [])
+    history.append({
+        "version": ver,
+        "status": "APPROVED" if approved else "REJECTED",
+        "note": note,
+        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    })
+    cur["approved"] = approved
+    cur["version"] = ver if approved else ver + 1
+    cur["note"] = note
+    cur["history"] = history
+    event["kv_approval"] = cur
+    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cur
