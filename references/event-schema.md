@@ -1,0 +1,76 @@
+# Schema `event.json` — Nguồn dữ liệu duy nhất (Single Source of Truth)
+
+Mỗi dự án sự kiện lưu toàn bộ cấu hình trong `<project_dir>/event.json`.
+
+```json
+{
+  "schema_version": 1,
+  "theme": "yep_gala_milestone",
+  "event": {
+    "short_code": "LHC-20Y",
+    "kicker": "YEAR END PARTY | DẤU ẤN 20 NĂM PHÁT TRIỂN",
+    "name": "CÔNG TY CỔ PHẦN LONG HẬU",
+    "tagline": "VỮNG BƯỚC VƯƠN XA",
+    "date": "16.01.2026",
+    "time": "18:00 – 22:00",
+    "venue": "Adora Center, TP.HCM",
+    "hashtag": "#VungBuocVuonXa2026",
+    "registration_url": "https://example.com/checkin/lhc-20y",
+    "cta_note": "Quét mã QR nhận vé & lịch trình"
+  },
+  "brand": {
+    "name": "LONG HAU CORP",
+    "logo": "assets/logo-client.png",
+    "colors": {
+      "bg": "#062214",
+      "bg_alt": "#0A3A22",
+      "primary": "#169B38",
+      "accent": "#F5D042"
+    },
+    "fonts": {
+      "heading": "Montserrat",
+      "body": "Be Vietnam Pro"
+    }
+  },
+  "master_kv": {
+    "background_image": "assets/kv-bg.jpg",
+    "lockup_image": "",
+    "overlay": "rgba(6, 22, 14, 0.25)"
+  },
+  "sponsors": [
+    { "tier": "KIM CƯƠNG", "items": ["Đối tác A", "Đối tác B"] },
+    { "tier": "ĐỒNG HÀNH", "items": ["Đối tác C"] }
+  ],
+  "deliverables": [
+    "led_main_8x4",
+    "backdrop_4x2_5",
+    "standee_x_60x160",
+    "invitation_a5_land",
+    "hashtag_handheld",
+    "e_invitation_4x5",
+    "holding_slide_16x9"
+  ],
+  "untra_proposal": {
+    "milestone_badge": "20 YEARS",
+    "milestone_sub": "YEAR END PARTY",
+    "concept_left_title": "LOGO 20 NĂM YEAR END PARTY",
+    "concept_left_body": "Mô tả ý nghĩa biểu tượng kỷ niệm...",
+    "concept_right_title": "CONCEPT — VỮNG BƯỚC VƯƠN XA",
+    "concept_right_body": "Mô tả thông điệp và tinh thần đêm tiệc...",
+    "ballroom_3d": "",
+    "foyer_3d": "",
+    "experience_steps": ["CHECK-IN", "ĐỔI QUÀ", "SELFIE", "LUCKY DRAW", "WISH TREE", "FEEDBACK"],
+    "gala_layout": {
+      "hall_size": "30.000 × 20.000 mm",
+      "stage_size": "10.000 × 5.000 mm",
+      "led_size": "8.000 × 4.000 mm",
+      "photobooth_size": "6.000 × 3.000 mm",
+      "tables": 30,
+      "guests_per_table": 10,
+      "aisle_center": "2.0 m",
+      "aisle_side": "1.5 m",
+      "table_gap": "1.2 m"
+    }
+  }
+}
+```

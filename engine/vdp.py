@@ -1,0 +1,118 @@
+"""Variable Data Printing (VDP) & Batch Deck Engine.
+
+Reads CSV or Excel (.xlsx) files and generates:
+1. Personalized VIP / Delegate Badges (with unique QR codes) -> Multi-page Print-Ready Vector PDF + PNG previews.
+2. Speaker Introduction Slide Deck (16:9) -> Multi-page PDF + individual PNG slides.
+3. Numbered Lucky Draw Vouchers -> Multi-page Print-Ready Vector PDF with tear-off stub perforation line.
+"""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+from openpyxl import load_workbook
+from playwright.sync_api import sync_playwright
+from pypdf import PdfReader, PdfWriter
+
+import composer
+import prepress
+import presets
+import qa
+
+
+def read_tabular_data(data_path: Path) -> list[dict]:
+    ext = data_path.suffix.lower()
+    if ext == ".csv":
+        with open(data_path, encoding="utf-8-sig", newline="") as f:
+            return [dict(r) for r in csv.DictReader(f) if any((v or "").strip() for v in r.values())]
+    if ext in (".xlsx", ".xlsm"):
+        wb = load_workbook(data_path, read_only=True, data_only=True)
+        ws = wb.active
+        rows = list(ws.iter_rows(values_only=True))
+        if not rows:
+            return []
+        headers = [str(h or "").strip() for h in rows[0]]
+        out = []
+        for r in rows[1:]:
+            if not any(v is not None and str(v).strip() for v in r):
+                continue
+            out.append({headers[i]: ("" if i >= len(r) or r[i] is None else str(r[i]).strip()) for i in range(len(headers))})
+        return out
+    raise ValueError(f"Chỉ hỗ trợ file .csv hoặc .xlsx (đang nhận: {ext})")
+
+
+def run_vdp_batch(
+    event: dict,
+    project_dir: Path,
+    preset_key: str,
+    rows: list[dict],
+    out_dir: Path,
+    cmyk: bool = False,
+) -> dict:
+    preset = presets.get_preset(preset_key)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    png_dir = out_dir / "png"
+    tmp_dir = out_dir / "_tmp"
+    png_dir.mkdir(exist_ok=True)
+    tmp_dir.mkdir(exist_ok=True)
+
+    w, h = preset["w"], preset["h"]
+    merged_writer = PdfWriter()
+    png_files: list[tuple[str, Path]] = []
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
+
+        for idx, row in enumerate(rows, 1):
+            html_doc = composer.compose_item_html(event, preset_key, preset, project_dir, item_override=row)
+            html_file = tmp_dir / f"{idx:03d}.html"
+            html_file.write_text(html_doc, encoding="utf-8")
+
+            page.goto(html_file.as_uri())
+            page.wait_for_load_state("networkidle")
+            page.evaluate("document.fonts.ready")
+            page.evaluate(qa.FIT_AND_CHECK_JS)
+
+            slug_name = (row.get("name") or row.get("serial") or f"item-{idx:03d}").replace(" ", "_")
+            safe_slug = "".join(ch for ch in slug_name if ch.isalnum() or ch in ("_", "-"))[:36] or f"item-{idx:03d}"
+            png_path = png_dir / f"{idx:03d}-{safe_slug}.png"
+            page.locator("#page").screenshot(path=str(png_path))
+            png_files.append((f"#{idx} {row.get('name') or row.get('serial') or ''}", png_path))
+
+            raw_pdf = tmp_dir / f"{idx:03d}-raw.pdf"
+            page.pdf(
+                path=str(raw_pdf),
+                width=f"{w}px",
+                height=f"{h}px",
+                print_background=True,
+                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+            )
+            marked_pdf = tmp_dir / f"{idx:03d}-marked.pdf"
+            ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
+            prepress.add_prepress_marks(raw_pdf, marked_pdf, preset, f"{ev_code}-{preset_key.upper()}-{idx:03d}")
+
+            reader = PdfReader(str(marked_pdf))
+            for p in reader.pages:
+                merged_writer.add_page(p)
+
+        browser.close()
+
+    combined_pdf = out_dir / f"{preset_key}-batch-print.pdf"
+    with open(combined_pdf, "wb") as f:
+        merged_writer.write(f)
+
+    cmyk_res = None
+    if cmyk and preset.get("is_print"):
+        cmyk_res = prepress.convert_pdf_to_cmyk(combined_pdf, out_dir / f"{preset_key}-batch-cmyk.pdf")
+
+    sheet_path = qa.build_contact_sheet(png_files[:12], out_dir / "preview-contact-sheet.png")
+    return {
+        "preset": preset_key,
+        "count": len(rows),
+        "pdf": str(combined_pdf),
+        "cmyk": cmyk_res,
+        "png_dir": str(png_dir),
+        "contact_sheet": str(sheet_path) if sheet_path else None,
+    }
