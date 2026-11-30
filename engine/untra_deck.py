@@ -23,6 +23,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import composer
+import content_lock
 import kv_engine
 import qa
 
@@ -118,6 +119,8 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
 
 def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None, force: bool = False) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
+    if not force:
+        content_lock.enforce_lock(event)
     if not gate1_only and not force and not kv_engine.is_kv_approved(event):
         raise PermissionError(
             "[GATE 1 CHẶN] Chưa duyệt Key Visual! Quy trình bắt buộc:\n"

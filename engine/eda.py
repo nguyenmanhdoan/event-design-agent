@@ -1,17 +1,32 @@
-"""eda — Event Design Agent CLI (Phase 1: Adapt Master KV + POSM + Pre-press PDF + VDP).
+"""eda — Event Design Agent CLI v2.0 (Untra Group Standard + Brand Kit + Content Lock + Reuse + Content/Video/Canva Bridge).
 
 Commands:
-  eda presets
-  eda init <project_dir> --name "Tên sự kiện" [--theme luxury_gala|corporate_tech|real_estate_grand|fmcg_festival|medical_summit|yep_gala_milestone|teambuilding_outdoor]
-  eda kv prompt|logo-prompt <project_dir> [--style ...]
-  eda kv set <project_dir> [--bg <ảnh_KV>] [--milestone-logo <logo_năm>] [--venue-photo <ảnh_sảnh_thật>] [--overlay "rgba(...)"]
-  eda gate1 <project_dir> [--v N]    BƯỚC 1 (Bắt buộc): Xuất Slide 01 Concept (+Logo năm vinh danh) & Slide 02 Master KV để duyệt
-  eda kv approve|reject <project_dir> --note "<lời duyệt / góp ý đổi concept>"
-  eda untra-deck <project_dir>       BƯỚC 2 (Sau khi duyệt KV): Xuất trọn bộ 9 Slide (Sân khấu 3D, Layout, Phối cảnh, Photobooth, Standee, POSM)
-  eda adapt <project_dir> [--presets led_main_8x4,backdrop_4x2_5,...] [--cmyk]
-  eda vdp <project_dir> --preset badge_vip_9x13|badge_btc_60x90|speaker_slide_16x9|lucky_draw_150x70 [--data file.csv] [--from 1 --to 20] [--cmyk]
-  eda pitch <project_dir> [--stage-bg <ảnh_sân_khấu>] [--lobby-bg <ảnh_sảnh>]
-  eda doctor
+  Brand Kit & Khóa nội dung:
+    eda brand init <slug> --name "…" [--primary "#…"] [--accent "#…"] [--logo-sang x.png] [--logo-toi y.png]
+    eda brand list | show <slug> | apply <slug> <project_dir> | colors <ảnh>
+    eda lock set|check|reset <project_dir> [--note "…"]
+
+  Bước 1 — Key Visual First (Bắt buộc duyệt trước Bước 2):
+    eda init <project_dir> --name "Tên sự kiện" [--theme yep_gala_milestone|teambuilding_outdoor|corporate_tech|luxury_gala|…]
+    eda brief-import <project_dir> --file brief.md|brief.json        Nối Agent Content (nhập Brief CT-/TASK- & tự khóa chữ)
+    eda kv prompt|logo-prompt <project_dir> [--style …]
+    eda kv set <project_dir> [--bg <KV>] [--milestone-logo <logo_năm>] [--venue-photo <ảnh_sảnh_thật>] [--overlay "…"]
+    eda gate1 <project_dir> [--v N]                                  Xuất Slide 01 Concept + Slide 02 Master KV trình duyệt
+    eda kv approve|reject <project_dir> --note "…"
+
+  Bước 2 — Áp KV sang Sân khấu 3D, POSM, In ấn CMYK & Tái sử dụng:
+    eda untra-deck <project_dir>                                     Proposal 9 Slide chuẩn Untra Group
+    eda adapt <project_dir> [--presets …] [--cmyk]                   Dàn khổ & xuất PDF Vector/CMYK chuẩn in
+    eda resize <project_dir> --presets story_9x16,facebook_cover,…   Đổi khổ truyền thông nhanh (không kéo giãn)
+    eda batch <project_dir> --preset <khổ> --data rows.csv|rows.json Nhân bản hàng loạt biến thể (Countdown/Ads/Vinh danh)
+    eda template save|list|use …                                     Thư viện mẫu đã duyệt
+    eda vdp <project_dir> --preset badge_vip_9x13|badge_btc_60x90|speaker_slide_16x9|lucky_draw_150x70 [--data …] [--from 1 --to 50] [--cmyk]
+
+  Nối Agent Video, Canva/PPTX & Tiện ích:
+    eda video-pack <project_dir> [--scenes scenes.csv] [--vertical]  Xuất PNG nền trong suốt theo Scene ID + hướng dẫn đặt
+    eda pptx <project_dir>                                           Xuất PPTX 16:9 chữ sửa được cho Canva/PowerPoint
+    eda pitch <project_dir> [--stage-bg …] [--lobby-bg …]            Phối cảnh 3D Homography & Pitch Deck 6 Slide
+    eda inspect <ảnh…> | eda presets | eda doctor
 """
 
 from __future__ import annotations
@@ -22,12 +37,16 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import brand_kit
 import composer
+import content_lock
 import kv_engine
 import mockup3d
+import pipeline_bridge
 import prepress
 import presets
 import qa
+import reuse
 import untra_deck
 import vdp
 
@@ -45,15 +64,15 @@ def _opt(args: list[str], flag: str, default: str | None = None) -> str | None:
 
 
 def cmd_doctor() -> int:
-    print("EVENT DESIGN AGENT — KIỂM TRA MÔI TRƯỜNG:")
-    for mod in ("playwright", "PIL", "reportlab", "pypdf", "qrcode", "openpyxl"):
+    print("EVENT DESIGN AGENT v2.0 — KIỂM TRA MÔI TRƯỜNG:")
+    for mod in ("playwright", "PIL", "numpy", "reportlab", "pypdf", "qrcode", "openpyxl", "pptx"):
         try:
             __import__(mod)
             print(f"  [OK] {mod}")
         except ImportError:
             print(f"  [MISSING] {mod}")
     gs = prepress.find_ghostscript()
-    print(f"  [{'OK' if gs else 'OPTIONAL'}] Ghostscript (Vector CMYK): {gs or 'chưa cài — chạy `winget install ArtifexSoftware.Ghostscript`'}")
+    print(f"  [{'OK' if gs else 'OPTIONAL'}] Ghostscript (Vector CMYK): {gs or 'chưa cài — dùng sẵn CMYK + Vector Marks tích hợp'}")
     return 0
 
 
@@ -138,6 +157,12 @@ def cmd_adapt(args: list[str]) -> int:
         print(f"[ERROR] Không thấy {cfg_path}")
         return 1
     event = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if "--force" not in args:
+        try:
+            content_lock.enforce_lock(event)
+        except PermissionError as e:
+            print(str(e))
+            return 2
     raw_presets = _opt(args, "--presets")
     target_keys = [k.strip() for k in raw_presets.split(",") if k.strip()] if raw_presets else (event.get("deliverables") or presets.DEFAULT_EVENT_PACK)
     want_cmyk = "--cmyk" in args
@@ -235,6 +260,12 @@ def cmd_vdp(args: list[str]) -> int:
         return 1
     pdir = Path(args[0]).resolve()
     event = json.loads((pdir / "event.json").read_text(encoding="utf-8"))
+    if "--force" not in args:
+        try:
+            content_lock.enforce_lock(event)
+        except PermissionError as e:
+            print(str(e))
+            return 2
     preset_key = _opt(args, "--preset", "badge_vip_9x13")
     data_arg = _opt(args, "--data")
     want_cmyk = "--cmyk" in args
@@ -356,6 +387,180 @@ def cmd_untra_deck(args: list[str]) -> int:
     return 0
 
 
+def cmd_brand(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda brand init|list|show|apply|colors ...")
+        return 1
+    sub, rest = args[0], args[1:]
+    if sub == "list":
+        brands = brand_kit.list_brands()
+        if not brands:
+            print("Chưa có Brand Kit nào. Tạo mới: `eda brand init <slug> --name \"...\"`")
+            return 0
+        for b in brands:
+            c = b.get("colors") or {}
+            print(f"  - {b['slug']:20s} {b['name']:28s} primary={c.get('primary')} accent={c.get('accent')}")
+        return 0
+    if sub == "init" and rest:
+        bdir = brand_kit.init_brand(
+            slug=rest[0],
+            name=_opt(rest, "--name", rest[0].upper()),
+            primary=_opt(rest, "--primary", "#169B38"),
+            accent=_opt(rest, "--accent", "#F5D042"),
+            bg=_opt(rest, "--bg", "#062214"),
+            bg_alt=_opt(rest, "--bg-alt", "#0A3A22"),
+            heading_font=_opt(rest, "--font-heading", "Montserrat"),
+            body_font=_opt(rest, "--font-body", "Be Vietnam Pro"),
+            logo_light=_opt(rest, "--logo-sang"),
+            logo_dark=_opt(rest, "--logo-toi"),
+        )
+        print(f"[OK] Đã tạo Brand Kit tại: {bdir}")
+        return 0
+    if sub == "show" and rest:
+        b, bdir = brand_kit.load_brand(rest[0])
+        print(json.dumps(b, ensure_ascii=False, indent=2))
+        return 0
+    if sub == "apply" and len(rest) >= 2:
+        res = brand_kit.apply_brand_to_project(rest[0], Path(rest[1]).resolve())
+        print(f"[OK] Đã nạp Brand Kit '{rest[0]}' ({res['name']}) vào {rest[1]}")
+        return 0
+    if sub == "colors" and rest:
+        cols = brand_kit.extract_colors(Path(rest[0]).expanduser().resolve())
+        print("[OK] 5 mã màu chủ đạo trích xuất từ ảnh:", ", ".join(cols))
+        return 0
+    print("Cú pháp `eda brand` chưa đúng.")
+    return 1
+
+
+def cmd_lock(args: list[str]) -> int:
+    if len(args) < 2:
+        print("Dùng: eda lock set|check|reset <project_dir> [--note \"...\"]")
+        return 1
+    sub, pdir = args[0], Path(args[1]).resolve()
+    rest = args[2:]
+    if sub in ("set", "reset"):
+        lk = content_lock.lock_project(pdir, note=_opt(rest, "--note", "Chốt khóa nội dung"))
+        print(f"[CONTENT LOCKED] Đã khóa 6 trường nội dung cốt lõi ({lk['note']}).")
+        return 0
+    if sub == "check":
+        event = json.loads((pdir / "event.json").read_text(encoding="utf-8"))
+        ok, diffs = content_lock.check_lock(event)
+        if ok:
+            print("[OK] Nội dung khớp 100% với bản đã khóa.")
+            return 0
+        print("[CONTENT DRIFT] Phát hiện thay đổi trái phép tại:", ", ".join(diffs))
+        return 2
+    print("Chỉ hỗ trợ: set, check, reset.")
+    return 1
+
+
+def cmd_template(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda template save <project_dir> --name <tên> | list | use <tên> <target_dir> [--event-name \"...\"]")
+        return 1
+    sub, rest = args[0], args[1:]
+    if sub == "list":
+        tpls = reuse.list_templates()
+        if not tpls:
+            print("Chưa có mẫu đã duyệt nào.")
+            return 0
+        for t in tpls:
+            print(f"  - {t['name']:24s} [{t['theme']}] {t['description']} ({t['saved_at']})")
+        return 0
+    if sub == "save" and rest:
+        tdir = reuse.save_template(Path(rest[0]).resolve(), _opt(rest, "--name", Path(rest[0]).name), _opt(rest, "--desc", ""))
+        print(f"[OK] Đã lưu mẫu vào thư viện: {tdir}")
+        return 0
+    if sub == "use" and len(rest) >= 2:
+        out = reuse.use_template(rest[0], Path(rest[1]).resolve(), _opt(rest, "--event-name"))
+        print(f"[OK] Đã tạo dự án mới từ mẫu '{rest[0]}' tại: {out}")
+        return 0
+    print("Cú pháp `eda template` chưa đúng.")
+    return 1
+
+
+def cmd_batch(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda batch <project_dir> --preset <khổ> --data <file.csv|file.json>")
+        return 1
+    pdir = Path(args[0]).resolve()
+    preset_key = _opt(args, "--preset", "social_square_1x1")
+    data_arg = _opt(args, "--data")
+    if not data_arg:
+        print("Thiếu --data <file.csv|file.json>")
+        return 1
+    dpath = Path(data_arg)
+    if not dpath.is_absolute():
+        dpath = pdir / dpath
+    try:
+        res = reuse.run_batch_variants(pdir, preset_key, dpath)
+    except PermissionError as e:
+        print(str(e))
+        return 2
+    print(f"[OK] Đã nhân bản {res['count']} biến thể '{res['preset']}':")
+    print(f"     Ảnh PNG:        {res['png_dir']}")
+    print(f"     Bảng xem trước: {res['contact_sheet']}")
+    return 0
+
+
+def cmd_brief_import(args: list[str]) -> int:
+    if not args or "--file" not in args:
+        print("Dùng: eda brief-import <project_dir> --file <brief.md|brief.json> [--no-lock]")
+        return 1
+    pdir = Path(args[0]).resolve()
+    bpath = Path(_opt(args, "--file")).expanduser().resolve()
+    res = pipeline_bridge.import_content_brief(pdir, bpath, auto_lock=("--no-lock" not in args))
+    print(f"[OK] Đã nhập Brief từ Agent Content ({res['content_source'].get('content_id') or bpath.name}) vào {pdir / 'event.json'}")
+    if res["locked"]:
+        print("     Đã tự động KHÓA nội dung đã duyệt (content_lock).")
+    return 0
+
+
+def cmd_video_pack(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda video-pack <project_dir> [--scenes scenes.csv] [--vertical]")
+        return 1
+    pdir = Path(args[0]).resolve()
+    sc_arg = _opt(args, "--scenes")
+    sc_path = Path(sc_arg).resolve() if sc_arg else None
+    try:
+        res = pipeline_bridge.export_video_pack(pdir, scenes_path=sc_path, vertical=("--vertical" in args))
+    except PermissionError as e:
+        print(str(e))
+        return 2
+    print(f"[OK] Đã xuất gói đồ họa Video nền trong suốt ({res['count']} Scene PNG RGBA):")
+    print(f"     Thư mục PNG Alpha: {res['dir']}")
+    print(f"     Hướng dẫn đặt:     {res['guide']}")
+    return 0
+
+
+def cmd_pptx(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda pptx <project_dir>")
+        return 1
+    pdir = Path(args[0]).resolve()
+    try:
+        out = pipeline_bridge.export_editable_pptx(pdir)
+    except PermissionError as e:
+        print(str(e))
+        return 2
+    print(f"[OK] Đã xuất PPTX chữ sửa được (nhập trực tiếp Canva / PowerPoint): {out}")
+    return 0
+
+
+def cmd_inspect(args: list[str]) -> int:
+    if not args:
+        print("Dùng: eda inspect <ảnh1> [ảnh2 ...]")
+        return 1
+    for r in pipeline_bridge.inspect_images(args):
+        if "error" in r:
+            print(f"  [ERROR] {r['file']}: {r['error']}")
+        else:
+            wtxt = (" | CẢNH BÁO: " + ", ".join(r["warnings"])) if r["warnings"] else " | Ổn"
+            print(f"  - {r['file']}: {r['size']} | nét={r['sharpness']} | sáng={r['brightness']} | Đủ chuẩn: {', '.join(r['suitable_for'])}{wtxt}")
+    return 0
+
+
 def main() -> int:
     args = sys.argv[1:]
     if not args or args[0] in ("help", "-h", "--help"):
@@ -369,18 +574,34 @@ def main() -> int:
         return cmd_doctor()
     if cmd == "init":
         return cmd_init(rest)
+    if cmd == "brand":
+        return cmd_brand(rest)
+    if cmd == "lock":
+        return cmd_lock(rest)
     if cmd == "kv":
         return cmd_kv(rest)
     if cmd == "gate1":
         return cmd_gate1(rest)
-    if cmd == "adapt":
+    if cmd in ("adapt", "resize"):
         return cmd_adapt(rest)
+    if cmd == "batch":
+        return cmd_batch(rest)
+    if cmd == "template":
+        return cmd_template(rest)
     if cmd == "vdp":
         return cmd_vdp(rest)
     if cmd == "pitch":
         return cmd_pitch(rest)
     if cmd == "untra-deck":
         return cmd_untra_deck(rest)
+    if cmd == "brief-import":
+        return cmd_brief_import(rest)
+    if cmd == "video-pack":
+        return cmd_video_pack(rest)
+    if cmd == "pptx":
+        return cmd_pptx(rest)
+    if cmd == "inspect":
+        return cmd_inspect(rest)
     print(f"Không có lệnh '{cmd}'.\n{__doc__}")
     return 1
 

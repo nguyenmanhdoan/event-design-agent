@@ -324,6 +324,46 @@ PRESETS: dict[str, dict] = {
         ratio_class="portrait",
         notes="Poster thông báo YEP / Gala / Teambuilding gửi nội bộ & mạng xã hội.",
     ),
+    # --- SOCIAL / MULTI-CHANNEL RESIZE PRESETS ---
+    "story_9x16": _digital_preset(
+        "Story / Reels / TikTok (9:16)",
+        "digital",
+        1080,
+        1920,
+        ratio_class="tall_vertical",
+        safe=[0.06, 0.14, 0.88, 0.66],
+        avoid={"Thanh trên Story/Reels": [0.0, 0.0, 1.0, 0.14], "Vùng nút & caption dưới": [0.0, 0.78, 1.0, 0.22]},
+        notes="Khổ dọc truyền thông mạng xã hội, tránh vùng UI che.",
+    ),
+    "youtube_thumbnail": _digital_preset(
+        "Thumbnail YouTube / Recap Video (16:9)",
+        "digital",
+        1280,
+        720,
+        ratio_class="wide",
+        safe=[0.05, 0.06, 0.90, 0.88],
+        avoid={"Thời lượng video góc phải dưới": [0.80, 0.82, 0.20, 0.18]},
+        notes="Ảnh bìa video recap sự kiện trên YouTube.",
+    ),
+    "facebook_cover": _digital_preset(
+        "Ảnh bìa Fanpage / Event Facebook",
+        "digital",
+        1640,
+        624,
+        ratio_class="ultra_wide",
+        safe=[0.14, 0.12, 0.72, 0.68],
+        avoid={"Avatar trang góc trái dưới": [0.0, 0.60, 0.22, 0.40]},
+        notes="Ảnh bìa trang sự kiện Facebook.",
+    ),
+    "zalo_cover": _digital_preset(
+        "Ảnh bìa Zalo OA (3:1)",
+        "digital",
+        1500,
+        500,
+        ratio_class="ultra_wide",
+        safe=[0.10, 0.12, 0.80, 0.72],
+        notes="Ảnh bìa Zalo OA thông báo sự kiện.",
+    ),
 }
 
 DEFAULT_EVENT_PACK = [

@@ -76,10 +76,32 @@ Chỉ chạy sau khi Gate 1 đã được `approve`. Áp 100% đồng bộ Key V
    - **Slide 08 — STANDEE (BỘ 3 MẪU 800×2000mm):** Welcome, Hướng dẫn (Event Guide), Sơ đồ khu vực (Event Map) kèm đường kích thước mm.
    - **Slide 09 — BỘ ẤN PHẨM NHẬN DIỆN (POSM):** Phiếu Lucky Draw mặt trước & mặt sau (150×70mm có QR thể lệ), Thẻ BTC (60×90mm có dây đeo), Poster Online (400×600px), Thư mời Online (1920×1080px), Thư mời Giấy A5 (210×148mm) + Bao thư đồng bộ (228mm).
 
-3. **Xuất bộ file in Pre-press CMYK & Đổ dữ liệu biến đổi hàng loạt (VDP):**
-   ```powershell
-   eda.cmd adapt "<thư-mục-dự-án>" --cmyk
-   eda.cmd vdp "<thư-mục-dự-án>" --preset badge_btc_60x90 --data data/guests.csv
-   eda.cmd vdp "<thư-mục-dự-án>" --preset lucky_draw_150x70 --from 1 --to 300 --cmyk
-   ```
+3. **Xuất bộ file in Pre-press CMYK, Đổi khổ nhanh, Nhân bản, Video Pack & Canva PPTX:**
+   - **Adapt chuẩn in CMYK & Đổi khổ đa kênh:**
+     ```powershell
+     eda.cmd adapt "<thư-mục-dự-án>" --cmyk
+     eda.cmd resize "<thư-mục-dự-án>" --presets story_9x16,facebook_cover,youtube_thumbnail,zalo_cover
+     ```
+   - **Quản trị Brand Kit đa khách hàng & Khóa nội dung (`content_locked`):**
+     ```powershell
+     eda.cmd brand colors "<logo-khách.png>"
+     eda.cmd brand init "<slug>" --name "<Tên khách>" --primary "#…" --accent "#…" [--logo-toi "<logo>"]
+     eda.cmd brand apply "<slug>" "<thư-mục-dự-án>"
+     eda.cmd lock set "<thư-mục-dự-án>" --note "Chốt nội dung Brief"
+     ```
+     (Mọi thay đổi trái phép trên chữ/ngày/địa điểm/nhà tài trợ đã khóa sẽ bị chặn cứng với `ExitCode=2` cho đến khi chạy `eda.cmd lock reset`.)
+   - **Nối Agent Content, Agent Video, Canva/PowerPoint & Nhân bản mẫu:**
+     ```powershell
+     eda.cmd brief-import "<thư-mục-dự-án>" --file brief.md            # Nhập Brief CT-/TASK- & tự khóa chữ
+     eda.cmd video-pack "<thư-mục-dự-án>" [--scenes scenes.csv]        # Xuất PNG trong suốt theo Scene ID + huong-dan-dat.md
+     eda.cmd pptx "<thư-mục-dự-án>"                                    # Xuất PPTX 16:9 chữ sửa được cho Canva/PowerPoint
+     eda.cmd batch "<thư-mục-dự-án>" --preset social_square_1x1 --data data/countdown.csv
+     eda.cmd template save "<thư-mục-dự-án>" --name "<ten-mau>"
+     eda.cmd inspect "<ảnh-khách-gửi.jpg>"                             # Kiểm tra độ nét & DPI khổ in
+     ```
+   - **Đổ dữ liệu biến đổi hàng loạt (VDP):**
+     ```powershell
+     eda.cmd vdp "<thư-mục-dự-án>" --preset badge_btc_60x90 --data data/guests.csv
+     eda.cmd vdp "<thư-mục-dự-án>" --preset lucky_draw_150x70 --from 1 --to 300 --cmyk
+     ```
    Mở `untra-9slides-overview.png` kiểm tra toàn bộ 9 slide trước khi bàn giao.
