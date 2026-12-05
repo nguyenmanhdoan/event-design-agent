@@ -2,6 +2,20 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.2.0] - 2026-12-05
+
+### Added
+* **Bản chụp Gate 1 cố định (Immutable Snapshot) & khóa dự án theo tiến trình (`engine/kv_engine.py`, `engine/untra_deck.py`, `engine/eda.py`):**
+  * Mỗi lần xuất Gate 1 lưu vào thư mục riêng theo vòng và mã duyệt (`output/gate1-kv/v<N>-<fp12>/`), gồm PDF/PNG riêng và thư mục `snapshot/` chứa `manifest.json` cùng bản sao cố định các tệp ảnh đã dựng — xuất bản B trong cùng vòng v1 không bao giờ ghi đè tài liệu của bản A.
+  * Lệnh `eda kv approve --fingerprint <mã-gate1>` xác thực toàn vẹn snapshot của đúng bản xuất khách đã xem và gắn phê duyệt cố định vào `approved_snapshot_dir`.
+  * Bổ sung khóa tệp theo dự án (`project_lock`) và kiểm tra vòng duyệt `cycle_version` khi lưu bản xuất: nếu vòng duyệt đã bị từ chối trong lúc một lần xuất cũ đang chạy, lần xuất cũ không được đưa mã trở lại danh sách chờ duyệt (`stale_cycle = true`, `ExitCode=2`).
+* **Gate 2 dựng trực tiếp từ snapshot đã duyệt & xác thực trước khi công bố (`engine/untra_deck.py`):**
+  * `eda untra-deck` đọc toàn bộ nhận diện (ảnh KV, logo khách, logo mốc năm, màu theme, chữ Slide Concept/KV) trực tiếp từ snapshot đã xác thực SHA-256 thay vì đọc ảnh đang thay đổi trên đĩa, đồng thời cho phép cập nhật riêng thông số triển khai (`gala_layout`, phối cảnh).
+  * Xuất deck vào thư mục staging tạm và xác thực lại phê duyệt dưới `project_lock` ngay trước khi thay thế thư mục đầu ra chính thức.
+* **Đồng bộ skill an toàn giao dịch và bảo vệ qua liên kết Windows (`install-skill.ps1`):**
+  * Dùng Win32 `GetFinalPathNameByHandleW` phân giải đường dẫn vật lý thật qua junction, symlink và ổ `subst`; chặn tuyệt đối nếu đích trỏ về/lồng với repo nguồn hoặc hai đích trỏ về cùng vị trí vật lý.
+  * Triển khai đồng bộ 3 pha (Xác thực -> Staging cạnh đích -> Sao lưu & Hoàn tác tự động): với `-Target all`, nếu đích thứ hai lỗi sau khi đích thứ nhất đã cập nhật, đích thứ nhất được khôi phục nguyên trạng từ bản dự phòng và `.venv` ở cả hai đích vẫn giữ nguyên.
+
 ## [2.1.4] - 2026-12-05
 
 ### Fixed

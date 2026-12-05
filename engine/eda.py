@@ -360,6 +360,9 @@ def cmd_gate1(args: list[str]) -> int:
     print(f"     Ảnh tổng quan 2 Slide:  {res['overview']}")
     print(f"     Slide PNG:              {res['slides_dir']}")
     fp_short = (res.get("kv_fingerprint") or "")[:12]
+    if res.get("stale_cycle"):
+        print(f"[GATE 1 STALE] Vòng duyệt v{res.get('cycle_version')} đã đóng trong lúc đang xuất. Mã {fp_short} KHÔNG được đưa vào danh sách chờ duyệt.")
+        return 2
     if fp_short:
         print(f"     Dấu vân tay Gate 1:     {fp_short}")
         print(f"     -> DỪNG CHỜ DUYỆT. Nếu duyệt đúng bản này: `eda kv approve <dir> --fingerprint {fp_short} --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")

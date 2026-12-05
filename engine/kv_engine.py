@@ -6,8 +6,10 @@ event category and brand palette, and wires approved KV artwork into event.json.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import datetime
@@ -16,6 +18,56 @@ from pathlib import Path
 import composer
 
 _HEX_PREFIX_RE = re.compile(r"^[0-9a-f]{8,64}$")
+_SNAPSHOT_ASSET_KEYS = (
+    "background_image",
+    "brand_logo",
+    "milestone_logo_image",
+    "lockup_image",
+    "venue_photo",
+)
+
+
+@contextlib.contextmanager
+def project_lock(project_dir: Path):
+    """Per-project exclusive advisory file lock to serialize Gate 1 / Gate 2 state updates."""
+    project_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = project_dir / ".eda-gate.lock"
+    fh = lock_path.open("a+b")
+    try:
+        fh.seek(0)
+        if os.name == "nt":
+            import msvcrt
+
+            if lock_path.stat().st_size == 0:
+                fh.write(b"0")
+                fh.flush()
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fh.seek(0)
+            if os.name == "nt":
+                import msvcrt
+
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        except OSError:
+            pass
+        fh.close()
+
+
+def _atomic_write_json(path: Path, data: dict) -> None:
+    tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, path)
 
 STYLE_BLUEPRINTS = {
     "corporate_tech": {
@@ -204,6 +256,67 @@ def _file_sha256(project_dir: Path, rel_or_abs: str | None) -> str:
         return f"unreadable:{rel_or_abs}"
 
 
+def build_gate1_identity_payload(event: dict) -> dict:
+    """Extract the exact Gate 1 Slide 01-02 identity fields that freeze into a snapshot."""
+    ev = event.get("event") or {}
+    brand = event.get("brand") or {}
+    kv = event.get("master_kv") or {}
+    untra = event.get("untra_proposal") or {}
+    theme = composer.resolve_theme(event)
+    return {
+        "theme": {
+            "primary": theme.get("primary") or "",
+            "accent": theme.get("accent") or "",
+            "bg": theme.get("bg") or "",
+            "bg_alt": theme.get("bg_alt") or "",
+        },
+        "brand_name": brand.get("name") or "",
+        "brand_logo": brand.get("logo") or "",
+        "event_kicker": ev.get("kicker") or "",
+        "event_tagline": ev.get("tagline") or "",
+        "milestone_badge": untra.get("milestone_badge") or "",
+        "milestone_sub": untra.get("milestone_sub") or "",
+        "concept_left_title": untra.get("concept_left_title") or "",
+        "concept_left_body": untra.get("concept_left_body") or "",
+        "concept_right_title": untra.get("concept_right_title") or "",
+        "concept_right_body": untra.get("concept_right_body") or "",
+        "background_image": kv.get("background_image") or "",
+        "lockup_image": kv.get("lockup_image") or "",
+        "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
+        "milestone_logo_image": untra.get("milestone_logo_image") or "",
+        "venue_photo": untra.get("venue_photo") or "",
+    }
+
+
+def compute_kv_fingerprint_from_identity(identity: dict, asset_bytes: dict[str, bytes | None]) -> str:
+    """Compute SHA-256 fingerprint from an identity payload and exact in-memory asset bytes."""
+    payload = {
+        "theme": identity["theme"],
+        "brand_name": identity["brand_name"],
+        "brand_logo": identity["brand_logo"],
+        "brand_logo_sha256": _sha256_raw_bytes(identity["brand_logo"], asset_bytes.get("brand_logo")),
+        "event_kicker": identity["event_kicker"],
+        "event_tagline": identity["event_tagline"],
+        "milestone_badge": identity["milestone_badge"],
+        "milestone_sub": identity["milestone_sub"],
+        "concept_left_title": identity["concept_left_title"],
+        "concept_left_body": identity["concept_left_body"],
+        "concept_right_title": identity["concept_right_title"],
+        "concept_right_body": identity["concept_right_body"],
+        "background_image": identity["background_image"],
+        "background_sha256": _sha256_raw_bytes(identity["background_image"], asset_bytes.get("background_image")),
+        "lockup_image": identity["lockup_image"],
+        "lockup_sha256": _sha256_raw_bytes(identity["lockup_image"], asset_bytes.get("lockup_image")),
+        "overlay": identity["overlay"],
+        "milestone_logo_image": identity["milestone_logo_image"],
+        "milestone_logo_sha256": _sha256_raw_bytes(identity["milestone_logo_image"], asset_bytes.get("milestone_logo_image")),
+        "venue_photo": identity["venue_photo"],
+        "venue_photo_sha256": _sha256_raw_bytes(identity["venue_photo"], asset_bytes.get("venue_photo")),
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def compute_kv_fingerprint(
     project_dir: Path,
     event: dict,
@@ -214,11 +327,7 @@ def compute_kv_fingerprint(
     When `asset_bytes_override` is supplied (e.g. from the exact bytes read into Gate 1 HTML/PDF),
     hashing uses those in-memory bytes directly to prevent TOCTOU drift during rendering.
     """
-    ev = event.get("event") or {}
-    brand = event.get("brand") or {}
-    kv = event.get("master_kv") or {}
-    untra = event.get("untra_proposal") or {}
-    theme = composer.resolve_theme(event)
+    identity = build_gate1_identity_payload(event)
     ov = asset_bytes_override or {}
 
     def _hash_asset(key: str, rel_or_abs: str | None) -> str:
@@ -227,35 +336,145 @@ def compute_kv_fingerprint(
         return _file_sha256(project_dir, rel_or_abs)
 
     payload = {
-        "theme": {
-            "primary": theme.get("primary") or "",
-            "accent": theme.get("accent") or "",
-            "bg": theme.get("bg") or "",
-            "bg_alt": theme.get("bg_alt") or "",
-        },
-        "brand_name": brand.get("name") or "",
-        "brand_logo": brand.get("logo") or "",
-        "brand_logo_sha256": _hash_asset("brand_logo", brand.get("logo")),
-        "event_kicker": ev.get("kicker") or "",
-        "event_tagline": ev.get("tagline") or "",
-        "milestone_badge": untra.get("milestone_badge") or "",
-        "milestone_sub": untra.get("milestone_sub") or "",
-        "concept_left_title": untra.get("concept_left_title") or "",
-        "concept_left_body": untra.get("concept_left_body") or "",
-        "concept_right_title": untra.get("concept_right_title") or "",
-        "concept_right_body": untra.get("concept_right_body") or "",
-        "background_image": kv.get("background_image") or "",
-        "background_sha256": _hash_asset("background_image", kv.get("background_image")),
-        "lockup_image": kv.get("lockup_image") or "",
-        "lockup_sha256": _hash_asset("lockup_image", kv.get("lockup_image")),
-        "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
-        "milestone_logo_image": untra.get("milestone_logo_image") or "",
-        "milestone_logo_sha256": _hash_asset("milestone_logo_image", untra.get("milestone_logo_image")),
-        "venue_photo": untra.get("venue_photo") or "",
-        "venue_photo_sha256": _hash_asset("venue_photo", untra.get("venue_photo")),
+        "theme": identity["theme"],
+        "brand_name": identity["brand_name"],
+        "brand_logo": identity["brand_logo"],
+        "brand_logo_sha256": _hash_asset("brand_logo", identity["brand_logo"]),
+        "event_kicker": identity["event_kicker"],
+        "event_tagline": identity["event_tagline"],
+        "milestone_badge": identity["milestone_badge"],
+        "milestone_sub": identity["milestone_sub"],
+        "concept_left_title": identity["concept_left_title"],
+        "concept_left_body": identity["concept_left_body"],
+        "concept_right_title": identity["concept_right_title"],
+        "concept_right_body": identity["concept_right_body"],
+        "background_image": identity["background_image"],
+        "background_sha256": _hash_asset("background_image", identity["background_image"]),
+        "lockup_image": identity["lockup_image"],
+        "lockup_sha256": _hash_asset("lockup_image", identity["lockup_image"]),
+        "overlay": identity["overlay"],
+        "milestone_logo_image": identity["milestone_logo_image"],
+        "milestone_logo_sha256": _hash_asset("milestone_logo_image", identity["milestone_logo_image"]),
+        "venue_photo": identity["venue_photo"],
+        "venue_photo_sha256": _hash_asset("venue_photo", identity["venue_photo"]),
     }
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def write_gate1_snapshot(
+    snapshot_dir: Path,
+    event: dict,
+    version: int,
+    cycle_version: int,
+    fingerprint: str,
+    asset_bytes: dict[str, bytes | None],
+    asset_exts: dict[str, str],
+) -> Path:
+    """Write an immutable snapshot of Gate 1 identity + exact rendered asset bytes."""
+    identity = build_gate1_identity_payload(event)
+    assets_out = snapshot_dir / "assets"
+    assets_out.mkdir(parents=True, exist_ok=True)
+
+    saved_files: dict[str, str] = {}
+    for key in _SNAPSHOT_ASSET_KEYS:
+        raw_bytes = asset_bytes.get(key)
+        if raw_bytes is not None:
+            ext = asset_exts.get(key) or ".png"
+            if not ext.startswith("."):
+                ext = f".{ext}"
+            fname = f"{key}{ext.lower()}"
+            (assets_out / fname).write_bytes(raw_bytes)
+            saved_files[key] = f"assets/{fname}"
+        else:
+            saved_files[key] = ""
+
+    manifest = {
+        "schema": "gate1-snapshot-v1",
+        "version": version,
+        "cycle_version": cycle_version,
+        "fingerprint": fingerprint,
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "identity": identity,
+        "snapshot_files": saved_files,
+    }
+    _atomic_write_json(snapshot_dir / "manifest.json", manifest)
+    return snapshot_dir
+
+
+def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_fingerprint: str) -> dict:
+    """Load an immutable Gate 1 snapshot into memory and verify its SHA-256 matches `expected_fingerprint`."""
+    if not snapshot_ref:
+        raise PermissionError(
+            "[GATE 1 CHẶN] Thiếu hồ sơ snapshot bản xuất Gate 1 (dự án cũ hoặc chưa xuất theo chuẩn mới). "
+            "Hãy chạy lại `eda gate1 <project_dir>` và duyệt bằng mã `--fingerprint` mới."
+        )
+    snap_dir = Path(snapshot_ref)
+    if not snap_dir.is_absolute():
+        snap_dir = project_dir / snap_dir
+    manifest_path = snap_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise PermissionError(
+            f"[GATE 1 CHẶN] Không tìm thấy tệp snapshot hợp lệ tại `{snapshot_ref}`. "
+            "Hãy chạy lại `eda gate1 <project_dir>` và duyệt lại."
+        )
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    identity = manifest.get("identity") or {}
+    saved_files = manifest.get("snapshot_files") or {}
+
+    loaded_bytes: dict[str, bytes | None] = {}
+    loaded_paths: dict[str, Path | None] = {}
+    for key in _SNAPSHOT_ASSET_KEYS:
+        rel_file = saved_files.get(key) or ""
+        if rel_file:
+            p = (snap_dir / rel_file).resolve()
+            if not p.is_file():
+                raise PermissionError(
+                    f"[GATE 1 CHẶN] Tệp tài sản `{rel_file}` trong snapshot đã bị thiếu hoặc hỏng. "
+                    "Hãy chạy lại `eda gate1 <project_dir>` và duyệt lại."
+                )
+            loaded_bytes[key] = p.read_bytes()
+            loaded_paths[key] = p
+        else:
+            loaded_bytes[key] = None
+            loaded_paths[key] = None
+
+    computed_fp = compute_kv_fingerprint_from_identity(identity, loaded_bytes)
+    if computed_fp.lower() != expected_fingerprint.strip().lower():
+        raise PermissionError(
+            f"[GATE 1 CHẶN] Snapshot tại `{snapshot_ref}` bị sai lệch dấu vân tay "
+            f"(`{computed_fp[:12]}` != `{expected_fingerprint[:12]}`). Hãy xuất lại `eda gate1` và duyệt mới."
+        )
+
+    return {
+        "snapshot_dir": str(snap_dir),
+        "manifest": manifest,
+        "identity": identity,
+        "asset_bytes": loaded_bytes,
+        "asset_paths": loaded_paths,
+        "fingerprint": computed_fp,
+    }
+
+
+def load_verified_approved_snapshot(project_dir: Path, event: dict) -> dict:
+    """Verify Gate 1 approval state and return the verified in-memory approved snapshot bundle."""
+    cur = event.get("kv_approval") or {}
+    if cur.get("approved") is not True:
+        raise PermissionError(
+            "[GATE 1 CHẶN] Chưa duyệt Key Visual! Quy trình bắt buộc:\n"
+            "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 & Slide 02 và nhận mã `--fingerprint`.\n"
+            "  2) Khi khách/quản lý chốt duyệt đúng bản đã gửi, chạy `eda kv approve <project_dir> --fingerprint <mã-gate1> --note \"Đã duyệt KV\"`.\n"
+            "  3) Sau đó mới chạy `eda untra-deck <project_dir>` để dựng trọn bộ 9 slide từ đúng bản đã duyệt."
+        )
+    approved_fp = (cur.get("approved_fingerprint") or "").strip().lower()
+    snapshot_ref = (cur.get("approved_snapshot_dir") or "").strip()
+    if not approved_fp or not snapshot_ref:
+        raise PermissionError(
+            "[GATE 1 CHẶN] Trạng thái duyệt thiếu mã hoặc hồ sơ snapshot cố định (dự án cũ). "
+            "Hãy chạy lại `eda gate1 <project_dir>` và `eda kv approve <project_dir> --fingerprint <mã-gate1>`."
+        )
+    return load_verified_snapshot(project_dir, snapshot_ref, approved_fp)
 
 
 def record_gate1_export(
@@ -263,31 +482,57 @@ def record_gate1_export(
     version: int,
     fingerprint: str,
     pdf_path: str = "",
+    snapshot_dir: str = "",
+    cycle_version: int | None = None,
 ) -> dict:
-    """Persist each distinct Gate 1 export keyed by its unique SHA-256 fingerprint."""
+    """Persist each distinct Gate 1 export keyed by its unique SHA-256 fingerprint.
+
+    Refuses to register into active `gate1_exports` if the approval cycle closed while exporting.
+    """
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    cur = event.get("kv_approval") or {"approved": False, "version": version, "note": "", "history": []}
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    raw_exports = cur.get("gate1_exports") or {}
-    exports: dict[str, dict] = {}
-    if isinstance(raw_exports, dict):
-        for meta in raw_exports.values():
-            if isinstance(meta, dict) and meta.get("fingerprint"):
-                exports[str(meta["fingerprint"])] = meta
-    exports[fingerprint] = {
-        "version": version,
-        "fingerprint": fingerprint,
-        "pdf": pdf_path,
-        "at": now,
-    }
-    cur["last_gate1_version"] = version
-    cur["last_gate1_fingerprint"] = fingerprint
-    cur["last_gate1_at"] = now
-    cur["gate1_exports"] = exports
-    event["kv_approval"] = cur
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return cur
+    with project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cur = event.get("kv_approval") or {"approved": False, "version": version, "note": "", "history": []}
+        live_cycle = int(cur.get("version", 1))
+        expected_cycle = live_cycle if cycle_version is None else int(cycle_version)
+        if live_cycle != expected_cycle:
+            return {
+                "registered": False,
+                "stale_cycle": True,
+                "export_cycle": expected_cycle,
+                "live_cycle": live_cycle,
+                "fingerprint": fingerprint,
+            }
+
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        raw_exports = cur.get("gate1_exports") or {}
+        exports: dict[str, dict] = {}
+        if isinstance(raw_exports, dict):
+            for meta in raw_exports.values():
+                if isinstance(meta, dict) and meta.get("fingerprint"):
+                    exports[str(meta["fingerprint"])] = meta
+        exports[fingerprint] = {
+            "version": version,
+            "cycle_version": expected_cycle,
+            "fingerprint": fingerprint,
+            "pdf": pdf_path,
+            "snapshot_dir": snapshot_dir,
+            "at": now,
+        }
+        cur["last_gate1_version"] = version
+        cur["last_gate1_fingerprint"] = fingerprint
+        cur["last_gate1_at"] = now
+        cur["gate1_exports"] = exports
+        event["kv_approval"] = cur
+        _atomic_write_json(cfg_path, event)
+        return {
+            "registered": True,
+            "stale_cycle": False,
+            "export_cycle": expected_cycle,
+            "live_cycle": live_cycle,
+            "fingerprint": fingerprint,
+            "kv_approval": cur,
+        }
 
 
 def apply_kv_assets(
@@ -299,67 +544,71 @@ def apply_kv_assets(
     overlay: str | None = None,
 ) -> dict:
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    assets_dir = project_dir / "assets"
-    assets_dir.mkdir(parents=True, exist_ok=True)
-    kv = event.setdefault("master_kv", {})
-    untra = event.setdefault("untra_proposal", {})
+    with project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assets_dir = project_dir / "assets"
+        assets_dir.mkdir(parents=True, exist_ok=True)
+        kv = event.setdefault("master_kv", {})
+        untra = event.setdefault("untra_proposal", {})
 
-    def _copy_in(src_str: str, target_stem: str) -> str:
-        src = Path(src_str).expanduser().resolve()
-        if not src.exists():
-            raise FileNotFoundError(f"Không tìm thấy file ảnh: {src}")
-        dst = (assets_dir / f"{target_stem}{src.suffix.lower() or '.png'}").resolve()
-        if src != dst:
-            shutil.copy2(src, dst)
-        return f"assets/{dst.name}"
+        def _copy_in(src_str: str, target_stem: str) -> str:
+            src = Path(src_str).expanduser().resolve()
+            if not src.exists():
+                raise FileNotFoundError(f"Không tìm thấy file ảnh: {src}")
+            dst = (assets_dir / f"{target_stem}{src.suffix.lower() or '.png'}").resolve()
+            if src != dst:
+                shutil.copy2(src, dst)
+            return f"assets/{dst.name}"
 
-    changed_fields: list[str] = []
-    if bg_path:
-        kv["background_image"] = _copy_in(bg_path, "kv-bg")
-        changed_fields.append("background_image")
-    if lockup_path:
-        kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
-        changed_fields.append("lockup_image")
-    if milestone_logo_path:
-        untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
-        changed_fields.append("milestone_logo_image")
-    if venue_photo_path:
-        untra["venue_photo"] = _copy_in(venue_photo_path, "venue-real-hall")
-        changed_fields.append("venue_photo")
-    if overlay is not None:
-        kv["overlay"] = overlay
-        changed_fields.append("overlay")
+        changed_fields: list[str] = []
+        if bg_path:
+            kv["background_image"] = _copy_in(bg_path, "kv-bg")
+            changed_fields.append("background_image")
+        if lockup_path:
+            kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
+            changed_fields.append("lockup_image")
+        if milestone_logo_path:
+            untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
+            changed_fields.append("milestone_logo_image")
+        if venue_photo_path:
+            untra["venue_photo"] = _copy_in(venue_photo_path, "venue-real-hall")
+            changed_fields.append("venue_photo")
+        if overlay is not None:
+            kv["overlay"] = overlay
+            changed_fields.append("overlay")
 
-    invalidated = False
-    if changed_fields:
-        cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
-        was_approved = cur.get("approved") is True
-        cur["approved"] = False
-        cur["approved_fingerprint"] = None
-        if was_approved:
-            invalidated = True
-            ver = int(cur.get("version", 1))
-            history = list(cur.get("history") or [])
-            reason = f"Tự động hủy duyệt do cập nhật tài sản KV ({', '.join(changed_fields)})"
-            history.append({
-                "version": ver,
-                "status": "INVALIDATED",
-                "note": reason,
-                "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            })
-            cur["version"] = ver + 1
-            cur["note"] = reason
-            cur["history"] = history
-        event["kv_approval"] = cur
+        invalidated = False
+        if changed_fields:
+            cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
+            was_approved = cur.get("approved") is True
+            cur["approved"] = False
+            cur["approved_fingerprint"] = None
+            cur["approved_snapshot_dir"] = None
+            if was_approved:
+                invalidated = True
+                ver = int(cur.get("version", 1))
+                history = list(cur.get("history") or [])
+                reason = f"Tự động hủy duyệt do cập nhật tài sản KV ({', '.join(changed_fields)})"
+                history.append({
+                    "version": ver,
+                    "status": "INVALIDATED",
+                    "note": reason,
+                    "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                })
+                cur["version"] = ver + 1
+                cur["last_gate1_fingerprint"] = None
+                cur["gate1_exports"] = {}
+                cur["note"] = reason
+                cur["history"] = history
+            event["kv_approval"] = cur
 
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {
-        "master_kv": kv,
-        "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)},
-        "kv_approval_invalidated": invalidated,
-        "kv_fingerprint": compute_kv_fingerprint(project_dir, event),
-    }
+        _atomic_write_json(cfg_path, event)
+        return {
+            "master_kv": kv,
+            "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)},
+            "kv_approval_invalidated": invalidated,
+            "kv_fingerprint": compute_kv_fingerprint(project_dir, event),
+        }
 
 
 def is_kv_approved(event: dict, project_dir: Path | None = None) -> bool:
@@ -367,10 +616,11 @@ def is_kv_approved(event: dict, project_dir: Path | None = None) -> bool:
     if cur.get("approved") is not True:
         return False
     if project_dir is not None:
-        approved_fp = cur.get("approved_fingerprint")
-        if not approved_fp:
+        try:
+            load_verified_approved_snapshot(project_dir, event)
+            return True
+        except PermissionError:
             return False
-        return approved_fp == compute_kv_fingerprint(project_dir, event)
     return True
 
 
@@ -381,76 +631,101 @@ def set_kv_decision(
     expected_fingerprint: str | None = None,
 ) -> dict:
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    cur = event.get("kv_approval") or {"approved": False, "version": 1, "history": []}
-    ver = int(cur.get("version", 1))
-    fp = compute_kv_fingerprint(project_dir, event)
+    with project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cur = event.get("kv_approval") or {"approved": False, "version": 1, "history": []}
+        ver = int(cur.get("version", 1))
 
-    if approved:
-        raw_exports = cur.get("gate1_exports") or {}
-        active_fps: list[str] = []
-        if isinstance(raw_exports, dict):
-            for meta in raw_exports.values():
-                if isinstance(meta, dict) and meta.get("fingerprint"):
-                    efp = str(meta["fingerprint"]).strip().lower()
-                    if efp and efp not in active_fps:
-                        active_fps.append(efp)
-        last_gate1_fp = (cur.get("last_gate1_fingerprint") or "").strip().lower()
-        if last_gate1_fp and last_gate1_fp not in active_fps:
-            active_fps.append(last_gate1_fp)
+        if approved:
+            raw_exports = cur.get("gate1_exports") or {}
+            active_exports: dict[str, dict] = {}
+            if isinstance(raw_exports, dict):
+                for meta in raw_exports.values():
+                    if isinstance(meta, dict) and meta.get("fingerprint"):
+                        efp = str(meta["fingerprint"]).strip().lower()
+                        exp_cycle = int(meta.get("cycle_version", ver))
+                        if efp and exp_cycle == ver:
+                            active_exports[efp] = meta
 
-        if not active_fps:
-            raise PermissionError(
-                "[GATE 1 CHẶN] Chưa có bản xuất Gate 1 để duyệt! "
-                "Bắt buộc chạy `eda gate1 <project_dir>` để xuất Slide 01 & Slide 02 và lấy mã `--fingerprint` trước khi chạy `eda kv approve`."
-            )
+            if not active_exports:
+                raise PermissionError(
+                    "[GATE 1 CHẶN] Chưa có bản xuất Gate 1 hợp lệ trong vòng duyệt hiện tại! "
+                    "Bắt buộc chạy `eda gate1 <project_dir>` để xuất Slide 01 & Slide 02 và lấy mã `--fingerprint` trước khi chạy `eda kv approve`."
+                )
 
-        req = (expected_fingerprint or "").strip().lower()
-        if not req:
-            sample = (last_gate1_fp or active_fps[-1])[:12]
-            raise PermissionError(
-                "[GATE 1 CHẶN] Bắt buộc truyền mã duyệt `--fingerprint <mã-gate1>` của đúng bản đã gửi khách! "
-                f"Ví dụ: `eda kv approve <project_dir> --fingerprint {sample} --note \"Đã duyệt KV\"`."
-            )
-        if not _HEX_PREFIX_RE.match(req):
-            raise PermissionError(
-                f"[GATE 1 CHẶN] Mã `--fingerprint` không hợp lệ (`{expected_fingerprint}`): "
-                "cần chuỗi hex hợp lệ dài ít nhất 8 ký tự (khớp mã in ra khi chạy `eda gate1`)."
-            )
+            req = (expected_fingerprint or "").strip().lower()
+            if not req:
+                last_fp = (cur.get("last_gate1_fingerprint") or "").strip().lower()
+                sample = (last_fp if last_fp in active_exports else next(iter(active_exports)))[:12]
+                raise PermissionError(
+                    "[GATE 1 CHẶN] Bắt buộc truyền mã duyệt `--fingerprint <mã-gate1>` của đúng bản đã gửi khách! "
+                    f"Ví dụ: `eda kv approve <project_dir> --fingerprint {sample} --note \"Đã duyệt KV\"`."
+                )
+            if not _HEX_PREFIX_RE.match(req):
+                raise PermissionError(
+                    f"[GATE 1 CHẶN] Mã `--fingerprint` không hợp lệ (`{expected_fingerprint}`): "
+                    "cần chuỗi hex hợp lệ dài ít nhất 8 ký tự (khớp mã in ra khi chạy `eda gate1`)."
+                )
 
-        matches = [efp for efp in active_fps if efp.startswith(req)]
-        if not matches:
-            raise PermissionError(
-                f"[GATE 1 CHẶN] Không tìm thấy bản xuất Gate 1 đang hiệu lực nào khớp mã `{req}`."
-            )
-        if len(matches) > 1:
-            raise PermissionError(
-                f"[GATE 1 CHẶN] Tiền tố `{req}` khớp nhiều hơn một bản xuất Gate 1 ({len(matches)} bản). "
-                "Hãy truyền mã dài hơn hoặc đủ 12–64 ký tự để xác định duy nhất một bản xuất."
-            )
-        matched_fp = matches[0]
-        if fp.lower() != matched_fp:
-            raise PermissionError(
-                f"[GATE 1 CHẶN] Tài sản/nội dung Slide Concept & KV hiện tại (`{fp[:12]}`) KHÔNG khớp với bản Gate 1 được chọn duyệt (`{matched_fp[:12]}`)! "
-                "Hãy khôi phục đúng bản đã gửi khách hoặc chạy `eda gate1 <project_dir>` cho bản hiện tại rồi duyệt bằng mã mới."
-            )
+            matches = [efp for efp in active_exports if efp.startswith(req)]
+            if not matches:
+                raise PermissionError(
+                    f"[GATE 1 CHẶN] Không tìm thấy bản xuất Gate 1 đang hiệu lực nào khớp mã `{req}`."
+                )
+            if len(matches) > 1:
+                raise PermissionError(
+                    f"[GATE 1 CHẶN] Tiền tố `{req}` khớp nhiều hơn một bản xuất Gate 1 ({len(matches)} bản). "
+                    "Hãy truyền mã dài hơn hoặc đủ 12–64 ký tự để xác định duy nhất một bản xuất."
+                )
+            matched_fp = matches[0]
+            matched_meta = active_exports[matched_fp]
+            snapshot_ref = (matched_meta.get("snapshot_dir") or "").strip()
+            # Xác thực tính toàn vẹn của snapshot cố định trước khi ghi nhận duyệt
+            load_verified_snapshot(project_dir, snapshot_ref, matched_fp)
 
-    history = list(cur.get("history") or [])
-    history.append({
-        "version": ver,
-        "status": "APPROVED" if approved else "REJECTED",
-        "note": note,
-        "fingerprint": fp,
-        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-    })
-    cur["approved"] = approved
-    cur["approved_fingerprint"] = fp if approved else None
-    if not approved:
+            history = list(cur.get("history") or [])
+            history.append({
+                "version": int(matched_meta.get("version", ver)),
+                "cycle_version": ver,
+                "status": "APPROVED",
+                "note": note,
+                "fingerprint": matched_fp,
+                "snapshot_dir": snapshot_ref,
+                "pdf": matched_meta.get("pdf") or "",
+                "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            cur["approved"] = True
+            cur["approved_fingerprint"] = matched_fp
+            cur["approved_snapshot_dir"] = snapshot_ref
+            cur["approved_version"] = int(matched_meta.get("version", ver))
+            cur["approved_pdf"] = matched_meta.get("pdf") or ""
+            cur["note"] = note
+            cur["history"] = history
+            event["kv_approval"] = cur
+            _atomic_write_json(cfg_path, event)
+            return cur
+
+        # REJECT: đóng hẳn vòng duyệt hiện tại
+        fp = compute_kv_fingerprint(project_dir, event)
+        history = list(cur.get("history") or [])
+        history.append({
+            "version": ver,
+            "cycle_version": ver,
+            "status": "REJECTED",
+            "note": note,
+            "fingerprint": fp,
+            "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        })
+        cur["approved"] = False
+        cur["approved_fingerprint"] = None
+        cur["approved_snapshot_dir"] = None
+        cur["approved_version"] = None
+        cur["approved_pdf"] = None
         cur["last_gate1_fingerprint"] = None
         cur["gate1_exports"] = {}
-    cur["version"] = ver if approved else ver + 1
-    cur["note"] = note
-    cur["history"] = history
-    event["kv_approval"] = cur
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return cur
+        cur["version"] = ver + 1
+        cur["note"] = note
+        cur["history"] = history
+        event["kv_approval"] = cur
+        _atomic_write_json(cfg_path, event)
+        return cur

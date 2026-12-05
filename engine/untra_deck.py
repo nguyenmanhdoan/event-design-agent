@@ -18,6 +18,9 @@ from __future__ import annotations
 import base64
 import html
 import json
+import os
+import shutil
+import uuid
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -130,14 +133,8 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
 def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
-    if not gate1_only and not kv_engine.is_kv_approved(event, project_dir):
-        raise PermissionError(
-            "[GATE 1 CHẶN] Chưa duyệt Key Visual (hoặc tài sản/nội dung Slide Concept & KV đã thay đổi sau lần duyệt trước)! Quy trình bắt buộc:\n"
-            "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) và nhận mã `--fingerprint`.\n"
-            "  2) Khi khách/quản lý chốt duyệt đúng bản đã gửi, chạy `eda kv approve <project_dir> --fingerprint <mã-gate1> --note \"Đã duyệt KV\"`.\n"
-            "  3) Sau đó mới chạy `eda untra-deck <project_dir>` để áp KV vào Sân khấu 3D, Photobooth & POSM."
-        )
-    theme = composer.resolve_theme(event)
+    cycle_version = int((event.get("kv_approval") or {}).get("version", 1))
+
     ev = event.get("event") or {}
     brand = event.get("brand") or {}
     kv = event.get("master_kv") or {}
@@ -154,57 +151,111 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         "table_gap": "1.2 m",
     }
 
+    approved_bundle: dict | None = None
+    rendered_asset_bytes: dict[str, bytes | None] = {}
+    rendered_asset_exts: dict[str, str] = {}
+
+    if not gate1_only:
+        # Gate 2: lấy toàn bộ nhận diện trực tiếp từ snapshot đã duyệt (không đọc ảnh đang thay đổi trên đĩa)
+        approved_bundle = kv_engine.load_verified_approved_snapshot(project_dir, event)
+        ident = approved_bundle["identity"]
+        theme = dict(composer.resolve_theme(event))
+        theme.update(ident["theme"])
+        kv_bg_path = approved_bundle["asset_paths"]["background_image"]
+        kv_bg_bytes = approved_bundle["asset_bytes"]["background_image"]
+        logo_path = approved_bundle["asset_paths"]["brand_logo"]
+        logo_bytes = approved_bundle["asset_bytes"]["brand_logo"]
+        milestone_logo_path = approved_bundle["asset_paths"]["milestone_logo_image"]
+        milestone_logo_bytes = approved_bundle["asset_bytes"]["milestone_logo_image"]
+        venue_photo_path = approved_bundle["asset_paths"]["venue_photo"]
+        venue_photo_bytes = approved_bundle["asset_bytes"]["venue_photo"]
+        rendered_gate1_fp = approved_bundle["fingerprint"]
+
+        brand_name_raw = ident["brand_name"]
+        kicker_raw = ident["event_kicker"]
+        tagline_raw = ident["event_tagline"] or "VỮNG BƯỚC VƯƠN XA"
+        milestone_raw = ident["milestone_badge"] or "2026"
+        milestone_sub_raw = ident["milestone_sub"]
+        concept_left_title_raw = ident["concept_left_title"]
+        concept_left_body_raw = ident["concept_left_body"]
+        concept_right_title_raw = ident["concept_right_title"]
+        concept_right_body_raw = ident["concept_right_body"]
+        overlay_css = ident["overlay"] or "rgba(6,11,25,0.28)"
+    else:
+        # Gate 1: đọc raw bytes đúng 1 lần để HTML/PDF, snapshot và dấu vân tay dùng cùng dữ liệu (chống TOCTOU)
+        theme = composer.resolve_theme(event)
+        kv_bg_path = _resolve_asset(project_dir, kv.get("background_image"))
+        kv_bg_bytes = _read_asset_bytes(kv_bg_path)
+        logo_path = _resolve_asset(project_dir, brand.get("logo"))
+        logo_bytes = _read_asset_bytes(logo_path)
+        milestone_logo_path = _resolve_asset(project_dir, untra.get("milestone_logo_image"))
+        milestone_logo_bytes = _read_asset_bytes(milestone_logo_path)
+        lockup_path = _resolve_asset(project_dir, kv.get("lockup_image"))
+        lockup_bytes = _read_asset_bytes(lockup_path)
+        venue_photo_path = _resolve_asset(project_dir, untra.get("venue_photo"))
+        venue_photo_bytes = _read_asset_bytes(venue_photo_path)
+
+        rendered_asset_bytes = {
+            "background_image": kv_bg_bytes,
+            "brand_logo": logo_bytes,
+            "milestone_logo_image": milestone_logo_bytes,
+            "lockup_image": lockup_bytes,
+            "venue_photo": venue_photo_bytes,
+        }
+        rendered_asset_exts = {
+            "background_image": kv_bg_path.suffix if kv_bg_path else ".png",
+            "brand_logo": logo_path.suffix if logo_path else ".png",
+            "milestone_logo_image": milestone_logo_path.suffix if milestone_logo_path else ".png",
+            "lockup_image": lockup_path.suffix if lockup_path else ".png",
+            "venue_photo": venue_photo_path.suffix if venue_photo_path else ".png",
+        }
+        rendered_gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event, asset_bytes_override=rendered_asset_bytes)
+
+        brand_name_raw = brand.get("name") or ""
+        kicker_raw = ev.get("kicker") or ""
+        tagline_raw = ev.get("tagline") or "VỮNG BƯỚC VƯƠN XA"
+        milestone_raw = untra.get("milestone_badge") or "2026"
+        milestone_sub_raw = untra.get("milestone_sub") or ""
+        concept_left_title_raw = untra.get("concept_left_title") or ""
+        concept_left_body_raw = untra.get("concept_left_body") or ""
+        concept_right_title_raw = untra.get("concept_right_title") or ""
+        concept_right_body_raw = untra.get("concept_right_body") or ""
+        overlay_css = kv.get("overlay") or "rgba(6,11,25,0.28)"
+
     ev_code = ev.get("short_code") or "YEP"
-    client_name = html.escape(brand.get("name") or "CLIENT")
+    client_name = html.escape(brand_name_raw or "CLIENT")
     ev_name = html.escape(ev.get("name") or "YEAR END PARTY 2026")
-    kicker = html.escape(ev.get("kicker") or "YEAR END PARTY | GALA DINNER")
-    tagline_raw = ev.get("tagline") or "VỮNG BƯỚC VƯƠN XA"
+    kicker = html.escape(kicker_raw or "YEAR END PARTY | GALA DINNER")
     tagline = html.escape(tagline_raw)
-    milestone_raw = untra.get("milestone_badge") or "2026"
     milestone = html.escape(milestone_raw)
-    milestone_sub = html.escape(untra.get("milestone_sub") or "GALA NIGHT")
-    concept_left_title = html.escape(untra.get("concept_left_title") or f"BIỂU TƯỢNG {milestone_raw} — NHẬN DIỆN ĐÊM TIỆC")
+    milestone_sub = html.escape(milestone_sub_raw or "GALA NIGHT")
+    concept_left_title = html.escape(concept_left_title_raw or f"BIỂU TƯỢNG {milestone_raw} — NHẬN DIỆN ĐÊM TIỆC")
     concept_left_body = html.escape(
-        untra.get("concept_left_body")
+        concept_left_body_raw
         or "Biểu tượng chủ đề được cách điệu 3D với đường nét chuyển động vươn lên và sắc màu nhận diện thương hiệu, tạo dấu ấn tự hào xuyên suốt từ sân khấu chính đến từng ấn phẩm cầm tay."
     )
-    concept_right_title = html.escape(untra.get("concept_right_title") or f"CONCEPT — {tagline_raw}")
+    concept_right_title = html.escape(concept_right_title_raw or f"CONCEPT — {tagline_raw}")
     concept_right_body = html.escape(
-        untra.get("concept_right_body")
+        concept_right_body_raw
         or "Chương trình là cột mốc tri ân tập thể, vinh danh những cá nhân xuất sắc và khẳng định tinh thần đồng lòng bứt phá chinh phục mục tiêu mới trong năm tiếp theo."
     )
-
-    # Đọc raw bytes đúng 1 lần cho mọi tài sản Gate 1 để HTML/PDF và dấu vân tay dùng cùng dữ liệu (chống TOCTOU)
-    kv_bg_path = _resolve_asset(project_dir, kv.get("background_image"))
-    kv_bg_bytes = _read_asset_bytes(kv_bg_path)
-    logo_path = _resolve_asset(project_dir, brand.get("logo"))
-    logo_bytes = _read_asset_bytes(logo_path)
-    milestone_logo_path = _resolve_asset(project_dir, untra.get("milestone_logo_image"))
-    milestone_logo_bytes = _read_asset_bytes(milestone_logo_path)
-    lockup_path = _resolve_asset(project_dir, kv.get("lockup_image"))
-    lockup_bytes = _read_asset_bytes(lockup_path)
-    venue_photo_path = _resolve_asset(project_dir, untra.get("venue_photo"))
-    venue_photo_bytes = _read_asset_bytes(venue_photo_path)
-
-    rendered_asset_bytes = {
-        "background_image": kv_bg_bytes,
-        "brand_logo": logo_bytes,
-        "milestone_logo_image": milestone_logo_bytes,
-        "lockup_image": lockup_bytes,
-        "venue_photo": venue_photo_bytes,
-    }
-    rendered_gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event, asset_bytes_override=rendered_asset_bytes)
 
     kv_bg_uri = _b64_bytes(kv_bg_path, kv_bg_bytes)
     logo_uri = _b64_bytes(logo_path, logo_bytes)
     milestone_logo_uri = _b64_bytes(milestone_logo_path, milestone_logo_bytes)
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
-    stage_src = (
-        _resolve_asset(project_dir, untra.get("ballroom_3d"))
-        or _resolve_asset(project_dir, untra.get("venue_photo"))
-        or ((project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png").exists() else (default_venues / "stage-auditorium.jpg"))
-    )
-    stage_uri = _b64(stage_src)
+    ballroom_3d_path = _resolve_asset(project_dir, untra.get("ballroom_3d"))
+    if ballroom_3d_path:
+        stage_uri = _b64(ballroom_3d_path)
+    elif venue_photo_bytes is not None:
+        stage_uri = _b64_bytes(venue_photo_path, venue_photo_bytes)
+    else:
+        fallback_stage = (
+            (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png")
+            if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png").exists()
+            else (default_venues / "stage-auditorium.jpg")
+        )
+        stage_uri = _b64(fallback_stage)
     foyer_uri = _b64(_resolve_asset(project_dir, untra.get("foyer_3d")) or (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png").exists() else (default_venues / "lobby-luxury.jpg"))
 
     primary = theme["primary"]
@@ -223,7 +274,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         else f'<div class="big-emblem">{milestone}<span>{milestone_sub}</span></div>'
     )
 
-    kv_bg_css = f"background-image:linear-gradient({kv.get('overlay','rgba(6,11,25,0.28)')}, {kv.get('overlay','rgba(6,11,25,0.28)')}), url('{kv_bg_uri}');background-size:cover;background-position:center;" if kv_bg_uri else f"background:linear-gradient(135deg,{bg_dark},{theme['bg_alt']});"
+    kv_bg_css = f"background-image:linear-gradient({overlay_css}, {overlay_css}), url('{kv_bg_uri}');background-size:cover;background-position:center;" if kv_bg_uri else f"background:linear-gradient(135deg,{bg_dark},{theme['bg_alt']});"
 
     def kv_mini_artwork(compact: bool = False) -> str:
         sz_m = "54px" if compact else "112px"
@@ -628,13 +679,15 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
       .env-flap{{position:absolute;top:0;left:0;right:0;height:55%;background:rgba(255,255,255,0.12);clip-path:polygon(0 0, 100% 0, 50% 100%);border-bottom:2px solid rgba(255,255,255,0.25);}}
     </style></head><body>"""
 
-    ver_num = version or int((event.get("kv_approval") or {}).get("version", 1))
+    ver_num = version or cycle_version
+    fp_short = rendered_gate1_fp[:12]
     if gate1_only:
         slides_to_render = slides_html[:2]
         slide_names = ["01-concept", "02-key-visual"]
-        out_dir = project_dir / "output" / "gate1-kv" / f"v{ver_num}"
-        pdf_name = f"{ev_code}-gate1-kv-v{ver_num}.pdf"
-        overview_name = f"gate1-kv-v{ver_num}-overview.png"
+        out_dir = project_dir / "output" / "gate1-kv" / f"v{ver_num}-{fp_short}"
+        pdf_name = f"{ev_code}-gate1-kv-v{ver_num}-{fp_short}.pdf"
+        overview_name = f"gate1-kv-v{ver_num}-{fp_short}-overview.png"
+        work_dir = out_dir
     else:
         slides_to_render = slides_html
         slide_names = [
@@ -645,43 +698,110 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         out_dir = project_dir / "output" / "untra-proposal"
         pdf_name = f"{ev_code}-untra-proposal-9slides.pdf"
         overview_name = "untra-9slides-overview.png"
+        work_dir = out_dir.parent / f".untra-proposal-staging-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
     doc = doc_head + "".join(slides_to_render) + "</body></html>"
-    png_dir = out_dir / "slides-png"
+    png_dir = work_dir / "slides-png"
     png_dir.mkdir(parents=True, exist_ok=True)
-    html_path = out_dir / "proposal.html"
+    html_path = work_dir / "proposal.html"
     html_path.write_text(doc, encoding="utf-8")
-    pdf_path = out_dir / pdf_name
+    pdf_path = work_dir / pdf_name
 
-    slide_pngs: list[tuple[str, Path]] = []
-    with sync_playwright() as pw:
-        br = composer.launch_chromium(pw)
-        pg = br.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
-        pg.goto(html_path.as_uri(), wait_until="networkidle")
-        pg.evaluate("document.fonts.ready")
-        for idx, sname in enumerate(slide_names, 1):
-            p_out = png_dir / f"{sname}.png"
-            pg.locator(f"#s{idx}").screenshot(path=str(p_out))
-            slide_pngs.append((sname, p_out))
-        pg.pdf(
-            path=str(pdf_path),
-            width="1920px",
-            height="1080px",
-            print_background=True,
-            margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
-        )
-        br.close()
+    try:
+        slide_pngs: list[tuple[str, Path]] = []
+        with sync_playwright() as pw:
+            br = composer.launch_chromium(pw)
+            pg = br.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
+            pg.goto(html_path.as_uri(), wait_until="networkidle")
+            pg.evaluate("document.fonts.ready")
+            for idx, sname in enumerate(slide_names, 1):
+                p_out = png_dir / f"{sname}.png"
+                pg.locator(f"#s{idx}").screenshot(path=str(p_out))
+                slide_pngs.append((sname, p_out))
+            pg.pdf(
+                path=str(pdf_path),
+                width="1920px",
+                height="1080px",
+                print_background=True,
+                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+            )
+            br.close()
 
-    sheet = qa.build_contact_sheet(slide_pngs, out_dir / overview_name)
-    gate1_fp = None
-    if gate1_only:
-        gate1_fp = rendered_gate1_fp
-        kv_engine.record_gate1_export(project_dir, version=ver_num, fingerprint=gate1_fp, pdf_path=str(pdf_path))
-    return {
-        "mode": "gate1_kv" if gate1_only else "full_9slides",
-        "version": ver_num,
-        "pdf": str(pdf_path),
-        "overview": str(sheet) if sheet else None,
-        "slides_dir": str(png_dir),
-        "kv_fingerprint": gate1_fp,
-    }
+        sheet = qa.build_contact_sheet(slide_pngs, work_dir / overview_name)
+
+        if gate1_only:
+            snap_dir = out_dir / "snapshot"
+            kv_engine.write_gate1_snapshot(
+                snapshot_dir=snap_dir,
+                event=event,
+                version=ver_num,
+                cycle_version=cycle_version,
+                fingerprint=rendered_gate1_fp,
+                asset_bytes=rendered_asset_bytes,
+                asset_exts=rendered_asset_exts,
+            )
+            rel_snap = str(snap_dir.relative_to(project_dir)).replace("\\", "/")
+            reg = kv_engine.record_gate1_export(
+                project_dir,
+                version=ver_num,
+                fingerprint=rendered_gate1_fp,
+                pdf_path=str(pdf_path),
+                snapshot_dir=rel_snap,
+                cycle_version=cycle_version,
+            )
+            return {
+                "mode": "gate1_kv",
+                "version": ver_num,
+                "cycle_version": cycle_version,
+                "pdf": str(pdf_path),
+                "overview": str(sheet) if sheet else None,
+                "slides_dir": str(png_dir),
+                "snapshot_dir": str(snap_dir),
+                "kv_fingerprint": rendered_gate1_fp,
+                "registered": reg["registered"],
+                "stale_cycle": reg["stale_cycle"],
+            }
+
+        # Gate 2: xác thực lại phê duyệt vẫn còn hiệu lực trước khi công bố từ staging sang thư mục đích
+        assert approved_bundle is not None
+        with kv_engine.project_lock(project_dir):
+            live_event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
+            content_lock.enforce_lock(live_event)
+            live_bundle = kv_engine.load_verified_approved_snapshot(project_dir, live_event)
+            if live_bundle["fingerprint"] != approved_bundle["fingerprint"]:
+                raise PermissionError(
+                    "[GATE 2 CHẶN] Bản Key Visual được duyệt đã thay đổi trong lúc đang dựng deck. "
+                    "Hủy công bố đầu ra cũ; hãy chạy lại `eda untra-deck <project_dir>`."
+                )
+
+            backup_dir = out_dir.parent / f".untra-proposal-backup-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+            moved_old = False
+            try:
+                if out_dir.exists():
+                    os.replace(out_dir, backup_dir)
+                    moved_old = True
+                os.replace(work_dir, out_dir)
+            except Exception:
+                if moved_old and backup_dir.exists() and not out_dir.exists():
+                    os.replace(backup_dir, out_dir)
+                raise
+            finally:
+                if backup_dir.exists():
+                    shutil.rmtree(backup_dir, ignore_errors=True)
+
+        final_pdf = out_dir / pdf_name
+        final_overview = out_dir / overview_name
+        final_png_dir = out_dir / "slides-png"
+        return {
+            "mode": "full_9slides",
+            "version": int((approved_bundle["manifest"] or {}).get("version", ver_num)),
+            "pdf": str(final_pdf),
+            "overview": str(final_overview) if final_overview.exists() else None,
+            "slides_dir": str(final_png_dir),
+            "kv_fingerprint": approved_bundle["fingerprint"],
+            "approved_snapshot_dir": approved_bundle["snapshot_dir"],
+        }
+    except Exception:
+        if not gate1_only and work_dir.exists():
+            shutil.rmtree(work_dir, ignore_errors=True)
+        raise
