@@ -385,16 +385,39 @@ def generate_pitch_package(
 
     stage_names = (f"{ev_code}-holding_slide_16x9.png", f"{ev_code}-led_main_8x4.png")
     if kv_variant == "auto":
-        adapt_root = project_dir / "output" / "adapt"
-        default_has_stage = any((adapt_root / "png" / n).is_file() for n in stage_names)
-        if not default_has_stage:
-            allowed = kv_engine.allowed_kv_variants(event)
-            fallback_order = [v for v in ("gala", "master") if v in allowed]
-            for cand_v in fallback_order:
-                cand_root = project_dir / "output" / f"adapt-{cand_v}"
-                if any((cand_root / "png" / n).is_file() for n in stage_names):
-                    adapt_root = cand_root
-                    break
+        allowed = kv_engine.allowed_kv_variants(event)
+        candidates = [project_dir / "output" / "adapt"] + [
+            project_dir / "output" / f"adapt-{v}" for v in ("gala", "master") if v in allowed
+        ]
+        selected_root: Path | None = None
+        last_stale_err: PermissionError | None = None
+        for cand_root in candidates:
+            cand_png = cand_root / "png"
+            found_valid = False
+            for fname in stage_names:
+                fpath = cand_png / fname
+                if not fpath.is_file():
+                    continue
+                try:
+                    res = kv_engine.load_verified_intermediate_png(cand_root, fpath, approved_fp, strict_on_stale=True)
+                    if res is not None:
+                        found_valid = True
+                        break
+                except PermissionError as err:
+                    if last_stale_err is None:
+                        last_stale_err = err
+            if found_valid:
+                selected_root = cand_root
+                break
+
+        if selected_root is None:
+            if last_stale_err is not None:
+                raise last_stale_err
+            raise FileNotFoundError(
+                f"[PITCH THIẾU ĐẦU VÀO] Không tìm thấy ảnh sân khấu (holding_slide_16x9 hoặc led_main_8x4) hợp lệ "
+                f"trong các thư mục được phép cho mã KV `{approved_fp[:12]}`. Hãy chạy `eda adapt <project_dir>` trước khi chạy `eda pitch`."
+            )
+        adapt_root = selected_root
         pitch_dir = project_dir / "output" / "pitch"
     else:
         adapt_root = project_dir / "output" / f"adapt-{kv_variant}"

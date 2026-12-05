@@ -614,6 +614,20 @@ def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_finger
             f"(`{computed_fp[:12]}` != `{expected_fingerprint[:12]}`). Hãy xuất lại `eda gate1` và duyệt mới."
         )
 
+    # Xác định đúng tập ô ảnh nằm trong phạm vi công thức fingerprint khớp
+    verified_asset_keys = (
+        ("background_image", "brand_logo", "milestone_logo_image", "lockup_image", "venue_photo")
+        if matched_formula == "v1"
+        else _SNAPSHOT_ASSET_KEYS
+    )
+    # Từ chối snapshot nếu có tệp ảnh gán cho một ô đang để trống trong hồ sơ duyệt
+    for key in verified_asset_keys:
+        if (saved_files.get(key) or "").strip() and not (identity.get(key) or "").strip():
+            raise PermissionError(
+                f"[GATE 1 CHẶN] Snapshot tại `{snapshot_ref}` không hợp lệ: phát hiện tệp ảnh cho ô `{key}` "
+                "trong khi ô này để trống trong hồ sơ đã duyệt. Hãy xuất lại `eda gate1` và duyệt mới."
+            )
+
     # CHỈ chuyển sang Gate 2 đúng các trường & tài sản đã được công thức fingerprint khớp xác thực
     verified_identity = copy.deepcopy(identity)
     verified_bytes = dict(loaded_bytes)
@@ -635,6 +649,10 @@ def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_finger
         verified_identity["gala_presets"] = (
             sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
         )
+    for key in _SNAPSHOT_ASSET_KEYS:
+        if not (verified_identity.get(key) or "").strip():
+            verified_bytes[key] = None
+            verified_paths[key] = None
 
     return {
         "snapshot_dir": str(snap_dir),

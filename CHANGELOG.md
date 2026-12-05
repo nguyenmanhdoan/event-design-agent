@@ -2,6 +2,12 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.3] - 2026-12-05
+
+### Fixed
+* **Từ chối snapshot có tệp ảnh cho ô để trống trong bản duyệt (`engine/kv_engine.py`):** Trong `load_verified_snapshot`, kiểm tra mọi ô ảnh thuộc phạm vi công thức fingerprint khớp (`v1`/`v230`/`v2`) và từ chối ngay (`PermissionError`) nếu `snapshot_files` gán tệp cho một ô đang để trống trong `identity` (chặn chèn `lockup_image` ở `v1` hay `slogan_lockup_image` ở `v2`), đồng thời bảo đảm mọi ô trống luôn nhận `None`.
+* **Xác thực ảnh theo fingerprint trước khi chọn thư mục trong `eda pitch` chế độ `auto` (`engine/mockup3d.py`):** Duyệt và xác thực `kv_fingerprint` + SHA-256 trên toàn bộ các thư mục biến thể được phép (`output/adapt`, `output/adapt-gala`, `output/adapt-master`) trước khi kết luận; ảnh cũ thuộc KV khác ở `output/adapt` hoặc `output/adapt-gala` không còn chặn ảnh hợp lệ ở thư mục biến thể còn lại.
+
 ## [2.3.2] - 2026-12-05
 
 ### Fixed
