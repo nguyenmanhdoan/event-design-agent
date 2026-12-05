@@ -12,6 +12,7 @@ from __future__ import annotations
 import html
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 from PIL import Image, ImageFilter, ImageStat
@@ -19,49 +20,68 @@ from playwright.sync_api import sync_playwright
 
 import composer
 import content_lock
+import kv_engine
 import vdp
 
 
 def import_content_brief(project_dir: Path, brief_path: Path, auto_lock: bool = True) -> dict:
-    """Parse Agent Content Markdown or JSON brief into event.json."""
+    """Parse Agent Content Markdown or JSON brief into event.json under project_lock."""
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    ev = event.setdefault("event", {})
-    source_meta = event.setdefault("content_source", {})
-
     if brief_path.suffix.lower() == ".json":
-        data = json.loads(brief_path.read_text(encoding="utf-8"))
-        for k in ("name", "kicker", "tagline", "date", "time", "venue", "hashtag"):
-            if data.get(k):
-                ev[k] = data[k]
-        if data.get("content_id"):
-            source_meta["content_id"] = data["content_id"]
-        if data.get("task_id"):
-            source_meta["task_id"] = data["task_id"]
+        parsed_json = json.loads(brief_path.read_text(encoding="utf-8"))
+        parsed_txt = None
     else:
-        txt = brief_path.read_text(encoding="utf-8")
-        patterns = {
-            "content_id": r"(?:Content ID|CT-ID|Mã nội dung)\s*[:\-]\s*(CT-[\w-]+)",
-            "task_id": r"(?:Task ID|Phiếu|Mã việc)\s*[:\-]\s*(TASK-[\w-]+)",
-            "name": r"(?:Tên sự kiện|Event Name|Tiêu đề)\s*[:\-]\s*(.+)",
-            "tagline": r"(?:Tagline|Thông điệp|Slogan)\s*[:\-]\s*(.+)",
-            "date": r"(?:Ngày|Date)\s*[:\-]\s*(.+)",
-            "time": r"(?:Giờ|Thời gian|Time)\s*[:\-]\s*(.+)",
-            "venue": r"(?:Địa điểm|Venue)\s*[:\-]\s*(.+)",
-            "hashtag": r"(?:Hashtag)\s*[:\-]\s*(#\S+)",
-        }
-        for key, rx in patterns.items():
-            m = re.search(rx, txt, flags=re.IGNORECASE)
-            if m:
-                val = m.group(1).strip().strip("*").strip()
-                if key in ("content_id", "task_id"):
-                    source_meta[key] = val
-                else:
-                    ev[key] = val
-    source_meta["brief_file"] = str(brief_path)
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    if auto_lock:
-        content_lock.lock_project(project_dir, note=f"Khóa tự động từ Brief ({source_meta.get('content_id') or brief_path.name})")
+        parsed_json = None
+        parsed_txt = brief_path.read_text(encoding="utf-8")
+
+    with kv_engine.project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        ev = event.setdefault("event", {})
+        source_meta = event.setdefault("content_source", {})
+
+        if parsed_json is not None:
+            for k in ("name", "kicker", "tagline", "date", "time", "venue", "hashtag"):
+                if parsed_json.get(k):
+                    ev[k] = parsed_json[k]
+            if parsed_json.get("content_id"):
+                source_meta["content_id"] = parsed_json["content_id"]
+            if parsed_json.get("task_id"):
+                source_meta["task_id"] = parsed_json["task_id"]
+        else:
+            patterns = {
+                "content_id": r"(?:Content ID|CT-ID|Mã nội dung)\s*[:\-]\s*(CT-[\w-]+)",
+                "task_id": r"(?:Task ID|Phiếu|Mã việc)\s*[:\-]\s*(TASK-[\w-]+)",
+                "name": r"(?:Tên sự kiện|Event Name|Tiêu đề)\s*[:\-]\s*(.+)",
+                "tagline": r"(?:Tagline|Thông điệp|Slogan)\s*[:\-]\s*(.+)",
+                "date": r"(?:Ngày|Date)\s*[:\-]\s*(.+)",
+                "time": r"(?:Giờ|Thời gian|Time)\s*[:\-]\s*(.+)",
+                "venue": r"(?:Địa điểm|Venue)\s*[:\-]\s*(.+)",
+                "hashtag": r"(?:Hashtag)\s*[:\-]\s*(#\S+)",
+            }
+            for key, rx in patterns.items():
+                m = re.search(rx, parsed_txt or "", flags=re.IGNORECASE)
+                if m:
+                    val = m.group(1).strip().strip("*").strip()
+                    if key in ("content_id", "task_id"):
+                        source_meta[key] = val
+                    else:
+                        ev[key] = val
+        source_meta["brief_file"] = str(brief_path)
+        if auto_lock:
+            note = f"Khóa tự động từ Brief ({source_meta.get('content_id') or brief_path.name})"
+            cur_lk = event.get("content_lock") or {"locked": False, "history": []}
+            hashes = content_lock.snapshot_locked_fields(event)
+            history = list(cur_lk.get("history") or [])
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            history.append({"action": "LOCK", "note": note, "at": now})
+            event["content_lock"] = {
+                "locked": True,
+                "note": note,
+                "locked_at": now,
+                "field_hashes": hashes,
+                "history": history,
+            }
+        kv_engine.atomic_write_json(cfg_path, event)
     return {"event": ev, "content_source": source_meta, "locked": auto_lock}
 
 
@@ -73,6 +93,7 @@ def export_video_pack(
     """Export transparent PNG alpha overlays by Scene ID (SC-01...) + huong-dan-dat.md for Video Editors."""
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
+    event, _ = kv_engine.materialize_approved_event(project_dir, event)
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
     ev_code = ev.get("short_code") or "EVENT"
@@ -167,6 +188,7 @@ def export_editable_pptx(project_dir: Path) -> Path:
 
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
+    event, _ = kv_engine.materialize_approved_event(project_dir, event)
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
     brand = event.get("brand") or {}

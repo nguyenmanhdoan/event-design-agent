@@ -20,6 +20,8 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 from playwright.sync_api import sync_playwright
 
 import composer
+import content_lock
+import kv_engine
 import presets
 
 
@@ -351,6 +353,8 @@ def generate_pitch_package(
     backdrop_quad: list[tuple[float, float]] | None = None,
 ) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
+    content_lock.enforce_lock(event)
+    event, _ = kv_engine.materialize_approved_event(project_dir, event)
     ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
     adapt_png = project_dir / "output" / "adapt" / "png"
     pitch_dir = project_dir / "output" / "pitch"

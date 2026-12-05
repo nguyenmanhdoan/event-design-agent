@@ -12,6 +12,8 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+import kv_engine
+
 
 def _norm(val) -> str:
     if isinstance(val, (dict, list)):
@@ -34,20 +36,21 @@ def snapshot_locked_fields(event: dict) -> dict[str, str]:
 
 def lock_project(project_dir: Path, note: str = "Chốt nội dung Brief") -> dict:
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    cur = event.get("content_lock") or {"locked": False, "history": []}
-    hashes = snapshot_locked_fields(event)
-    history = list(cur.get("history") or [])
-    history.append({"action": "LOCK", "note": note, "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
-    event["content_lock"] = {
-        "locked": True,
-        "note": note,
-        "locked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "field_hashes": hashes,
-        "history": history,
-    }
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return event["content_lock"]
+    with kv_engine.project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        cur = event.get("content_lock") or {"locked": False, "history": []}
+        hashes = snapshot_locked_fields(event)
+        history = list(cur.get("history") or [])
+        history.append({"action": "LOCK", "note": note, "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")})
+        event["content_lock"] = {
+            "locked": True,
+            "note": note,
+            "locked_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "field_hashes": hashes,
+            "history": history,
+        }
+        kv_engine.atomic_write_json(cfg_path, event)
+        return event["content_lock"]
 
 
 def check_lock(event: dict) -> tuple[bool, list[str]]:

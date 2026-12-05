@@ -242,13 +242,17 @@ function Rollback-Target {
     foreach ($it in $Items) {
         $dstPath = Join-Path $destFull $it
         $bakPath = Join-Path $backupDir $it
+        $wasTouched = ($Tx.TouchedItems -contains $it)
+        if (-not $wasTouched) {
+            continue
+        }
         try {
             if (Test-Path -LiteralPath $bakPath) {
                 if (Test-Path -LiteralPath $dstPath) {
                     Remove-Item -LiteralPath $dstPath -Recurse -Force
                 }
                 Copy-Item -LiteralPath $bakPath -Destination $dstPath -Recurse -Force
-            } elseif ($Tx.ReplacedItems -contains $it) {
+            } else {
                 if (Test-Path -LiteralPath $dstPath) {
                     Remove-Item -LiteralPath $dstPath -Recurse -Force
                 }
@@ -267,9 +271,10 @@ function Rollback-Target {
 
     if ($errors.Count -eq 0) {
         Write-Warning "[ROLLBACK OK] Đã khôi phục $($Tx.Label) về trạng thái trước cập nhật (giữ nguyên .venv): $destFull"
-    } else {
-        Write-Warning "[ROLLBACK PARTIAL] Khôi phục $($Tx.Label) gặp lỗi ở: $($errors -join '; ')"
+        return $true
     }
+    Write-Warning "[ROLLBACK FAILED] Khôi phục $($Tx.Label) gặp lỗi ở: $($errors -join '; '). Giữ nguyên bản sao lưu tại: $backupDir"
+    return $false
 }
 
 # Bước 1: Xác thực toàn bộ đích (đường dẫn cha + đích vật lý qua junction/symlink + chống trùng đích) TRƯỚC khi ghi bất kỳ tệp nào
@@ -304,7 +309,9 @@ for ($i = 0; $i -lt $PlannedTargets.Count; $i++) {
 $RunId = [System.Guid]::NewGuid().ToString("N").Substring(0, 10)
 $StagedList = @()
 $BackupDirs = @()
+$RetainedBackups = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
 $TxRecords = @()
+$SyncSucceeded = $false
 
 try {
     # Bước 2: Chuẩn bị và kiểm tra đủ tệp ở vùng tạm cạnh mỗi đích trước khi chạm vào bản đang chạy
@@ -343,19 +350,24 @@ try {
             DestLogical       = $destFull
             BackupDir         = $backupDir
             DestExistedBefore = $destExisted
-            ReplacedItems     = @()
+            TouchedItems      = @()
         }
         $TxRecords += $tx
 
         foreach ($it in $Items) {
             $stageItem = Join-Path $st.StageDir $it
             $dstPath = Join-Path $destFull $it
-            if (Test-Path -LiteralPath $dstPath) {
+            $hasDst = Test-Path -LiteralPath $dstPath
+            $hasStage = Test-Path -LiteralPath $stageItem
+            if ($hasDst -or $hasStage) {
+                # Ghi nhận mục TRƯỚC khi xóa hoặc bắt đầu sao chép để hoàn tác dọn sạch kể cả tệp chép dở
+                $tx.TouchedItems += $it
+            }
+            if ($hasDst) {
                 Remove-Item -LiteralPath $dstPath -Recurse -Force
             }
-            if (Test-Path -LiteralPath $stageItem) {
+            if ($hasStage) {
                 Copy-Item -LiteralPath $stageItem -Destination $dstPath -Recurse -Force
-                $tx.ReplacedItems += $it
             }
         }
 
@@ -364,6 +376,7 @@ try {
         }
     }
 
+    $SyncSucceeded = $true
     # Chỉ báo thành công sau khi tất cả đích hoàn tất
     foreach ($tx in $TxRecords) {
         Write-Host "[OK] Synced $($tx.Label) skill (preserved .venv if present): $($tx.DestLogical)"
@@ -372,13 +385,19 @@ try {
     $origErr = $_
     Write-Warning "[SYNC FAILED] Lỗi trong quá trình đồng bộ: $($origErr.Exception.Message). Bắt đầu hoàn tác..."
     for ($k = $TxRecords.Count - 1; $k -ge 0; $k--) {
-        Rollback-Target -Tx $TxRecords[$k]
+        $ok = Rollback-Target -Tx $TxRecords[$k]
+        if (-not $ok -and $TxRecords[$k].BackupDir) {
+            [void]$RetainedBackups.Add($TxRecords[$k].BackupDir)
+        }
     }
     throw $origErr
 } finally {
+    # Chỉ dọn bản sao lưu khi đồng bộ thành công hoặc đích đó đã khôi phục hoàn toàn không lỗi
     foreach ($bdir in $BackupDirs) {
         if ($bdir -and (Test-Path -LiteralPath $bdir)) {
-            Remove-Item -LiteralPath $bdir -Recurse -Force -ErrorAction SilentlyContinue
+            if ($SyncSucceeded -or (-not $RetainedBackups.Contains($bdir))) {
+                Remove-Item -LiteralPath $bdir -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
     foreach ($st in $StagedList) {

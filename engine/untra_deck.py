@@ -16,6 +16,7 @@ Untra Group's exact visual standard:
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import os
@@ -130,9 +131,27 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
     return f'<svg viewBox="0 0 1060 540" style="width:100%;height:100%;display:block">{"".join(elems)}</svg>'
 
 
+def _compute_rendered_content_digest(event: dict) -> str:
+    """Hash all non-identity event & operational fields rendered on Gate 2 slides."""
+    ev = event.get("event") or {}
+    untra = event.get("untra_proposal") or {}
+    payload = {
+        "locked_fields": content_lock.snapshot_locked_fields(event),
+        "short_code": ev.get("short_code") or "",
+        "registration_url": ev.get("registration_url") or "",
+        "gala_layout": untra.get("gala_layout") or {},
+        "experience_steps": untra.get("experience_steps") or [],
+        "ballroom_3d": untra.get("ballroom_3d") or "",
+        "foyer_3d": untra.get("foyer_3d") or "",
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
+    rendered_content_digest = _compute_rendered_content_digest(event)
     cycle_version = int((event.get("kv_approval") or {}).get("version", 1))
 
     ev = event.get("event") or {}
@@ -762,7 +781,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 "stale_cycle": reg["stale_cycle"],
             }
 
-        # Gate 2: xác thực lại phê duyệt vẫn còn hiệu lực trước khi công bố từ staging sang thư mục đích
+        # Gate 2: xác thực lại phê duyệt KV lẫn dữ kiện sự kiện vẫn khớp bản đã dựng trước khi công bố
         assert approved_bundle is not None
         with kv_engine.project_lock(project_dir):
             live_event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
@@ -773,20 +792,33 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                     "[GATE 2 CHẶN] Bản Key Visual được duyệt đã thay đổi trong lúc đang dựng deck. "
                     "Hủy công bố đầu ra cũ; hãy chạy lại `eda untra-deck <project_dir>`."
                 )
+            if _compute_rendered_content_digest(live_event) != rendered_content_digest:
+                raise PermissionError(
+                    "[GATE 2 CHẶN] Dữ kiện sự kiện (ngày/giờ/địa điểm/thông số vận hành) đã thay đổi trong lúc đang dựng deck. "
+                    "Hủy công bố đầu ra cũ; hãy chạy lại `eda untra-deck <project_dir>`."
+                )
 
             backup_dir = out_dir.parent / f".untra-proposal-backup-{os.getpid()}-{uuid.uuid4().hex[:8]}"
             moved_old = False
+            published = False
+            restored_ok = False
             try:
                 if out_dir.exists():
                     os.replace(out_dir, backup_dir)
                     moved_old = True
                 os.replace(work_dir, out_dir)
+                published = True
             except Exception:
                 if moved_old and backup_dir.exists() and not out_dir.exists():
-                    os.replace(backup_dir, out_dir)
+                    try:
+                        os.replace(backup_dir, out_dir)
+                        restored_ok = True
+                    except Exception:
+                        restored_ok = False
                 raise
             finally:
-                if backup_dir.exists():
+                # Chỉ dọn bản sao lưu sau khi công bố thành công hoặc khôi phục thành công
+                if (published or restored_ok) and backup_dir.exists():
                     shutil.rmtree(backup_dir, ignore_errors=True)
 
         final_pdf = out_dir / pdf_name

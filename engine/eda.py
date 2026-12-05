@@ -163,6 +163,11 @@ def cmd_adapt(args: list[str]) -> int:
         except PermissionError as e:
             print(str(e))
             return 2
+    try:
+        event, _ = kv_engine.materialize_approved_event(pdir, event)
+    except PermissionError as e:
+        print(str(e))
+        return 2
     raw_presets = _opt(args, "--presets")
     target_keys = [k.strip() for k in raw_presets.split(",") if k.strip()] if raw_presets else (event.get("deliverables") or presets.DEFAULT_EVENT_PACK)
     want_cmyk = "--cmyk" in args
@@ -266,6 +271,11 @@ def cmd_vdp(args: list[str]) -> int:
         except PermissionError as e:
             print(str(e))
             return 2
+    try:
+        event, _ = kv_engine.materialize_approved_event(pdir, event)
+    except PermissionError as e:
+        print(str(e))
+        return 2
     preset_key = _opt(args, "--preset", "badge_vip_9x13")
     data_arg = _opt(args, "--data")
     want_cmyk = "--cmyk" in args
@@ -380,7 +390,11 @@ def cmd_pitch(args: list[str]) -> int:
     lobby_arg = _opt(args, "--lobby-bg")
     stage_bg = Path(stage_arg).resolve() if stage_arg else None
     lobby_bg = Path(lobby_arg).resolve() if lobby_arg else None
-    res = mockup3d.generate_pitch_package(pdir, stage_bg_path=stage_bg, lobby_bg_path=lobby_bg)
+    try:
+        res = mockup3d.generate_pitch_package(pdir, stage_bg_path=stage_bg, lobby_bg_path=lobby_bg)
+    except PermissionError as e:
+        print(str(e))
+        return 2
     print("[OK] Đã xuất bộ Pitching Proposal 3D:")
     if res["stage_3d"]:
         print(f"     Phối cảnh Sân khấu LED 3D: {res['stage_3d']}")

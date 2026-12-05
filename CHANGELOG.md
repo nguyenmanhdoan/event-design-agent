@@ -2,6 +2,16 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.2.1] - 2026-12-05
+
+### Fixed
+* **Đồng bộ nhận diện từ snapshot đã duyệt cho mọi lệnh xuất ấn phẩm (`engine/kv_engine.py`, `engine/eda.py`, `engine/reuse.py`, `engine/pipeline_bridge.py`, `engine/mockup3d.py`):** Bổ sung `materialize_approved_event` và áp dụng đồng bộ cho `adapt`/`resize`, `vdp`, `batch`, `video-pack`, `pptx` và `pitch`, bảo đảm mọi ấn phẩm cùng proposal luôn dùng đúng ảnh KV, logo và bảng màu của bản đã duyệt (không rò bản đang chỉnh B).
+* **Dùng chung `project_lock` và ghi nguyên tử cho mọi lệnh cập nhật `event.json` (`engine/content_lock.py`, `engine/brand_kit.py`, `engine/pipeline_bridge.py`):** Chặn triệt để race condition khiến `lock set`, `brand apply` hoặc `brief-import` ghi đè làm khôi phục trạng thái phê duyệt vừa bị `kv reject` thu hồi.
+* **Bảo toàn bản sao lưu khi khôi phục gặp lỗi (`engine/untra_deck.py`, `install-skill.ps1`):** Chỉ xóa bản sao lưu sau khi công bố thành công hoặc hoàn tác thành công 0 lỗi; nếu quá trình khôi phục bị lỗi thì giữ nguyên thư mục dự phòng để tránh mất bản tốt cuối cùng.
+* **Ghi nhận mục cần hoàn tác trước khi bắt đầu sao chép (`install-skill.ps1`):** Ghi `TouchedItems` trước khi xóa/chép từng mục để dọn sạch cả các thư mục mới chép dở dang khi lỗi giữa chừng.
+* **Đối chiếu dữ kiện sự kiện trước khi công bố Gate 2 (`engine/untra_deck.py`):** Bổ sung `_compute_rendered_content_digest` so sánh ngày, giờ, địa điểm, nhà tài trợ và thông số vận hành giữa thời điểm bắt đầu dựng với trạng thái hiện tại trước khi xuất từ staging; chặn công bố nếu giờ/dữ kiện sự kiện đã bị đổi và khóa lại trong lúc đang xuất.
+* **Tách độc lập phiên bản hiển thị `--v N` với vòng duyệt mặc định (`engine/kv_engine.py`):** Khởi tạo `kv_approval.version = 1` độc lập với `--v N` để `eda gate1 --v 5` hoạt động chuẩn ngay trên dự án mới.
+
 ## [2.2.0] - 2026-12-05
 
 ### Added

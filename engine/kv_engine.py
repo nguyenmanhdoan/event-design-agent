@@ -7,6 +7,7 @@ event category and brand palette, and wires approved KV artwork into event.json.
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 import os
@@ -64,10 +65,13 @@ def project_lock(project_dir: Path):
         fh.close()
 
 
-def _atomic_write_json(path: Path, data: dict) -> None:
+def atomic_write_json(path: Path, data: dict) -> None:
     tmp_path = path.with_name(f".{path.name}.tmp.{os.getpid()}")
     tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp_path, path)
+
+
+_atomic_write_json = atomic_write_json
 
 STYLE_BLUEPRINTS = {
     "corporate_tech": {
@@ -477,6 +481,40 @@ def load_verified_approved_snapshot(project_dir: Path, event: dict) -> dict:
     return load_verified_snapshot(project_dir, snapshot_ref, approved_fp)
 
 
+def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, dict]:
+    """Return a copy of `event` whose identity/KV/logo/theme fields come strictly from the verified approved snapshot."""
+    bundle = load_verified_approved_snapshot(project_dir, event)
+    ident = bundle["identity"]
+    paths = bundle["asset_paths"]
+    out = copy.deepcopy(event)
+
+    ev = out.setdefault("event", {})
+    brand = out.setdefault("brand", {})
+    kv = out.setdefault("master_kv", {})
+    untra = out.setdefault("untra_proposal", {})
+
+    brand["name"] = ident["brand_name"]
+    brand["logo"] = str(paths["brand_logo"]) if paths.get("brand_logo") else ""
+    brand.setdefault("colors", {}).update(ident["theme"])
+
+    ev["kicker"] = ident["event_kicker"]
+    ev["tagline"] = ident["event_tagline"]
+
+    kv["background_image"] = str(paths["background_image"]) if paths.get("background_image") else ""
+    kv["lockup_image"] = str(paths["lockup_image"]) if paths.get("lockup_image") else ""
+    kv["overlay"] = ident["overlay"]
+
+    untra["milestone_badge"] = ident["milestone_badge"]
+    untra["milestone_sub"] = ident["milestone_sub"]
+    untra["concept_left_title"] = ident["concept_left_title"]
+    untra["concept_left_body"] = ident["concept_left_body"]
+    untra["concept_right_title"] = ident["concept_right_title"]
+    untra["concept_right_body"] = ident["concept_right_body"]
+    untra["milestone_logo_image"] = str(paths["milestone_logo_image"]) if paths.get("milestone_logo_image") else ""
+    untra["venue_photo"] = str(paths["venue_photo"]) if paths.get("venue_photo") else ""
+    return out, bundle
+
+
 def record_gate1_export(
     project_dir: Path,
     version: int,
@@ -492,7 +530,8 @@ def record_gate1_export(
     cfg_path = project_dir / "event.json"
     with project_lock(project_dir):
         event = json.loads(cfg_path.read_text(encoding="utf-8"))
-        cur = event.get("kv_approval") or {"approved": False, "version": version, "note": "", "history": []}
+        # Vòng duyệt mặc định khởi tạo ở 1, tách biệt hoàn toàn với số phiên bản hiển thị `--v N`
+        cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
         live_cycle = int(cur.get("version", 1))
         expected_cycle = live_cycle if cycle_version is None else int(cycle_version)
         if live_cycle != expected_cycle:

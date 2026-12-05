@@ -15,6 +15,8 @@ from pathlib import Path
 
 from PIL import Image
 
+import kv_engine
+
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 BRANDS_DIR = SKILL_ROOT / "brands"
 
@@ -128,27 +130,28 @@ def load_brand(slug: str) -> tuple[dict, Path]:
 def apply_brand_to_project(slug: str, project_dir: Path) -> dict:
     brand, bdir = load_brand(slug)
     cfg_path = project_dir / "event.json"
-    event = json.loads(cfg_path.read_text(encoding="utf-8"))
-    assets_dir = project_dir / "assets"
-    assets_dir.mkdir(parents=True, exist_ok=True)
+    with kv_engine.project_lock(project_dir):
+        event = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assets_dir = project_dir / "assets"
+        assets_dir.mkdir(parents=True, exist_ok=True)
 
-    logo_rel = ""
-    for k in ("dark_bg", "light_bg"):
-        rel = (brand.get("logos") or {}).get(k)
-        if rel and (bdir / rel).exists():
-            src = bdir / rel
-            dst = assets_dir / f"brand-{src.name}"
-            shutil.copy2(src, dst)
-            if not logo_rel:
-                logo_rel = f"assets/{dst.name}"
+        logo_rel = ""
+        for k in ("dark_bg", "light_bg"):
+            rel = (brand.get("logos") or {}).get(k)
+            if rel and (bdir / rel).exists():
+                src = bdir / rel
+                dst = assets_dir / f"brand-{src.name}"
+                shutil.copy2(src, dst)
+                if not logo_rel:
+                    logo_rel = f"assets/{dst.name}"
 
-    event["brand"] = {
-        "slug": brand["slug"],
-        "name": brand["name"],
-        "logo": logo_rel or (event.get("brand") or {}).get("logo", ""),
-        "colors": brand["colors"],
-        "fonts": brand["fonts"],
-        "rules": brand.get("rules", {}),
-    }
-    cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return event["brand"]
+        event["brand"] = {
+            "slug": brand["slug"],
+            "name": brand["name"],
+            "logo": logo_rel or (event.get("brand") or {}).get("logo", ""),
+            "colors": brand["colors"],
+            "fonts": brand["fonts"],
+            "rules": brand.get("rules", {}),
+        }
+        kv_engine.atomic_write_json(cfg_path, event)
+        return event["brand"]

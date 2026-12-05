@@ -19,6 +19,7 @@ from playwright.sync_api import sync_playwright
 import brand_kit
 import composer
 import content_lock
+import kv_engine
 import presets
 import qa
 import vdp
@@ -88,6 +89,7 @@ def run_batch_variants(
     """Render multiple variants (e.g. Countdown, Award slides, Ads tests) from CSV or JSON."""
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
+    event, _ = kv_engine.materialize_approved_event(project_dir, event)
     preset = presets.get_preset(preset_key)
 
     if data_path.suffix.lower() == ".json":
