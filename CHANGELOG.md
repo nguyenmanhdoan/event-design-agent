@@ -2,6 +2,15 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.2.3] - 2026-12-05
+
+### Fixed
+* **Công bố nguyên tử PNG + `kv-manifest.json` từ vùng staging riêng và gộp các mục cùng mã KV (`engine/eda.py`, `engine/vdp.py`, `engine/mockup3d.py`, `engine/kv_engine.py`):**
+  * `adapt`/`resize`, `vdp` và `pitch` render vào thư mục `.stage-*` riêng theo từng lượt chạy, tính SHA-256 trực tiếp từ bytes riêng rồi mới công bố PNG kèm `kv-manifest.json` dưới `project_lock` (chặn hoàn toàn nguy cơ lần chạy song song ghi đè ảnh B vào danh sách của mã duyệt A).
+  * `write_intermediate_manifest(..., merge_same_kv=True)` giữ lại các ảnh trung gian vẫn còn hợp lệ thuộc cùng `kv_fingerprint` khi chạy `eda resize` riêng lẻ cho một khổ, tránh làm `eda pitch` từ chối ảnh sân khấu đã xuất trước đó.
+* **Truyền trực tiếp bytes ảnh trung gian đã xác thực vào `pitch` và `untra-deck` (`engine/kv_engine.py`, `engine/mockup3d.py`, `engine/untra_deck.py`):** Bổ sung `load_verified_intermediate_png` trả về `(Path, bytes)`; `mockup3d` mở Pillow trực tiếp qua `io.BytesIO(raw_bytes)` và nhúng data URI từ bytes đã xác thực mà không đọc lại tệp từ đĩa.
+* **Kiểm tra SHA-256 và header `%PDF-` trước khi tái sử dụng bản xuất Gate 1 (`engine/kv_engine.py`, `engine/untra_deck.py`):** Lưu `pdf_sha256` & `overview_sha256` vào `snapshot/manifest.json` và đối chiếu bằng `verify_gate1_reusable_artifacts` trước khi tái sử dụng; tự động dựng lại sạch qua staging và swap an toàn nếu PDF bị rỗng hoặc hỏng.
+
 ## [2.2.2] - 2026-12-05
 
 ### Fixed

@@ -11,8 +11,13 @@ VIP Badge, Invitation, Hashtag, Voucher) into:
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
+import io
 import json
+import os
+import shutil
+import uuid
 from pathlib import Path
 
 import numpy as np
@@ -144,10 +149,28 @@ def _b64_uri(path: Path) -> str:
     return "data:image/png;base64," + base64.b64encode(path.read_bytes()).decode("ascii")
 
 
+def _media_to_data_uri(item) -> str:
+    """Convert Path, `(Path, bytes)`, or raw `bytes` into a data URI without re-reading disk when bytes are provided."""
+    if not item:
+        return ""
+    if isinstance(item, tuple) and len(item) == 2:
+        p, raw = item
+        if raw is None:
+            return ""
+        ext = (p.suffix if isinstance(p, Path) else ".png").lower().lstrip(".")
+        mime = "image/jpeg" if ext in ("jpg", "jpeg") else "image/png"
+        return f"data:{mime};base64," + base64.b64encode(raw).decode("ascii")
+    if isinstance(item, (bytes, bytearray)):
+        return "data:image/png;base64," + base64.b64encode(bytes(item)).decode("ascii")
+    if isinstance(item, Path) and item.exists():
+        return _b64_uri(item)
+    return ""
+
+
 def build_posm_showcase(
     event: dict,
     project_dir: Path,
-    artworks: dict[str, Path],
+    artworks: dict,
     out_path: Path,
 ) -> Path:
     """Render a 16:9 3D-angled editorial showcase of all POSM & VIP Collateral items."""
@@ -162,11 +185,11 @@ def build_posm_showcase(
         ("voucher_dl", "PHIẾU BỐC THĂM", "210×99mm · Đường xé cuống + Số nhảy", "vouch"),
     ]
     for key, title, meta, cls in specs:
-        p = artworks.get(key)
-        if p and p.exists():
+        uri = _media_to_data_uri(artworks.get(key))
+        if uri:
             cards.append(
                 f'<div class="item {cls}">'
-                f'  <div class="card-3d"><img src="{_b64_uri(p)}" alt="{title}"></div>'
+                f'  <div class="card-3d"><img src="{uri}" alt="{title}"></div>'
                 f'  <div class="cap"><strong>{title}</strong><span>{meta}</span></div>'
                 f'</div>'
             )
@@ -266,7 +289,7 @@ def build_pitch_deck(
         # Slide 2: Master KV
         f"""<section class="slide">
           <div class="shdr"><span>01 · MASTER KEY VISUAL</span><h2>Định hướng Thị giác Chủ đạo (Master KV)</h2></div>
-          <div class="media-box">{f'<img src="{_b64_uri(kv_hero)}">' if kv_hero and kv_hero.exists() else ''}</div>
+          <div class="media-box">{f'<img src="{_media_to_data_uri(kv_hero)}">' if _media_to_data_uri(kv_hero) else ''}</div>
           <div class="swatch-row">
             <div class="sw"><i style="background:{theme['bg']}"></i><span>Nền chủ đạo {theme['bg']}</span></div>
             <div class="sw"><i style="background:{theme['primary']}"></i><span>Màu nhận diện {theme['primary']}</span></div>
@@ -277,17 +300,17 @@ def build_pitch_deck(
         # Slide 3: 3D Stage & LED
         f"""<section class="slide">
           <div class="shdr"><span>02 · 3D MAIN STAGE VISUALIZATION</span><h2>Phối cảnh Sân khấu Chính &amp; Màn hình LED 8×4m</h2></div>
-          <div class="media-box full">{f'<img src="{_b64_uri(stage_3d)}">' if stage_3d and stage_3d.exists() else ''}</div>
+          <div class="media-box full">{f'<img src="{_media_to_data_uri(stage_3d)}">' if _media_to_data_uri(stage_3d) else ''}</div>
         </section>""",
         # Slide 4: 3D Lobby
         f"""<section class="slide">
           <div class="shdr"><span>03 · 3D CHECK-IN FOYER &amp; POSM</span><h2>Phối cảnh Sảnh Check-in (Backdrop 4×2.5m &amp; Standee)</h2></div>
-          <div class="media-box full">{f'<img src="{_b64_uri(lobby_3d)}">' if lobby_3d and lobby_3d.exists() else ''}</div>
+          <div class="media-box full">{f'<img src="{_media_to_data_uri(lobby_3d)}">' if _media_to_data_uri(lobby_3d) else ''}</div>
         </section>""",
         # Slide 5: POSM Showcase
         f"""<section class="slide">
           <div class="shdr"><span>04 · ON-SITE POSM &amp; VIP COLLATERAL</span><h2>Bộ Ấn phẩm Đại biểu &amp; POSM Tại điểm</h2></div>
-          <div class="media-box full">{f'<img src="{_b64_uri(posm_board)}">' if posm_board and posm_board.exists() else ''}</div>
+          <div class="media-box full">{f'<img src="{_media_to_data_uri(posm_board)}">' if _media_to_data_uri(posm_board) else ''}</div>
         </section>""",
         # Slide 6: Production Specs
         f"""<section class="slide">
@@ -362,8 +385,8 @@ def generate_pitch_package(
     pitch_dir = project_dir / "output" / "pitch"
     pitch_dir.mkdir(parents=True, exist_ok=True)
 
-    def _adapt_art(filename: str) -> Path | None:
-        return kv_engine.verify_intermediate_png(adapt_root, adapt_png / filename, approved_fp, strict_on_stale=True)
+    def _adapt_art(filename: str) -> tuple[Path, bytes] | None:
+        return kv_engine.load_verified_intermediate_png(adapt_root, adapt_png / filename, approved_fp, strict_on_stale=True)
 
     led_art = _adapt_art(f"{ev_code}-led_main_8x4.png")
     holding_art = _adapt_art(f"{ev_code}-holding_slide_16x9.png")
@@ -373,14 +396,14 @@ def generate_pitch_package(
     inv_art = _adapt_art(f"{ev_code}-invitation_a5_land.png")
     hash_art = _adapt_art(f"{ev_code}-hashtag_handheld.png")
 
-    # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp với bản đang duyệt
+    # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp và dùng trực tiếp bytes đã xác thực
     badge_root = project_dir / "output" / "vdp-badge_vip_9x13"
     badge_cand = next(iter(sorted((badge_root / "png").glob("*.png"))), None) if (badge_root / "png").exists() else None
-    badge_art = kv_engine.verify_intermediate_png(badge_root, badge_cand, approved_fp, strict_on_stale=True)
+    badge_art = kv_engine.load_verified_intermediate_png(badge_root, badge_cand, approved_fp, strict_on_stale=True)
 
     vouch_root = project_dir / "output" / "vdp-voucher_dl"
     vouch_cand = next(iter(sorted((vouch_root / "png").glob("*.png"))), None) if (vouch_root / "png").exists() else None
-    vouch_art = kv_engine.verify_intermediate_png(vouch_root, vouch_cand, approved_fp, strict_on_stale=True)
+    vouch_art = kv_engine.load_verified_intermediate_png(vouch_root, vouch_cand, approved_fp, strict_on_stale=True)
 
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
     if not (stage_bg_path and stage_bg_path.exists()):
@@ -394,48 +417,95 @@ def generate_pitch_package(
                 lobby_bg_path = cand
                 break
 
-    stage_out = None
-    if stage_bg_path and stage_bg_path.exists() and stage_art and stage_art.exists():
-        q = stage_quad or [(0.317, 0.281), (0.682, 0.281), (0.682, 0.668), (0.317, 0.668)]
-        scene = Image.open(stage_bg_path)
-        art = Image.open(stage_art)
-        comp = warp_artwork_onto_scene(scene, art, q, add_glow=True, add_floor_reflection=True, brightness=1.06)
-        stage_out = pitch_dir / f"{ev_code}-pitch-stage-3d.png"
-        comp.save(stage_out)
+    run_stage = pitch_dir / f".stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    run_stage.mkdir(parents=True, exist_ok=True)
+    try:
+        stage_out = None
+        stage_stage = None
+        stage_out_bytes = None
+        if stage_bg_path and stage_bg_path.exists() and stage_art is not None:
+            q = stage_quad or [(0.317, 0.281), (0.682, 0.281), (0.682, 0.668), (0.317, 0.668)]
+            scene = Image.open(stage_bg_path)
+            art = Image.open(io.BytesIO(stage_art[1]))
+            comp = warp_artwork_onto_scene(scene, art, q, add_glow=True, add_floor_reflection=True, brightness=1.06)
+            stage_stage = run_stage / f"{ev_code}-pitch-stage-3d.png"
+            stage_out = pitch_dir / f"{ev_code}-pitch-stage-3d.png"
+            comp.save(stage_stage)
+            stage_out_bytes = stage_stage.read_bytes()
 
-    lobby_out = None
-    if lobby_bg_path and lobby_bg_path.exists() and backdrop_art and backdrop_art.exists():
-        q = backdrop_quad or [(0.376, 0.355), (0.623, 0.355), (0.623, 0.667), (0.376, 0.667)]
-        scene = Image.open(lobby_bg_path)
-        art = Image.open(backdrop_art)
-        comp = warp_artwork_onto_scene(scene, art, q, add_glow=False, add_floor_reflection=True, brightness=0.96)
-        if standee_art and standee_art.exists():
-            st = Image.open(standee_art)
-            comp = _place_standee(comp, st, center_x_rel=0.295, bottom_y_rel=0.71, height_rel=0.33)
-            comp = _place_standee(comp, st, center_x_rel=0.705, bottom_y_rel=0.71, height_rel=0.33)
-        lobby_out = pitch_dir / f"{ev_code}-pitch-lobby-3d.png"
-        comp.save(lobby_out)
+        lobby_out = None
+        lobby_stage = None
+        lobby_out_bytes = None
+        if lobby_bg_path and lobby_bg_path.exists() and backdrop_art is not None:
+            q = backdrop_quad or [(0.376, 0.355), (0.623, 0.355), (0.623, 0.667), (0.376, 0.667)]
+            scene = Image.open(lobby_bg_path)
+            art = Image.open(io.BytesIO(backdrop_art[1]))
+            comp = warp_artwork_onto_scene(scene, art, q, add_glow=False, add_floor_reflection=True, brightness=0.96)
+            if standee_art is not None:
+                st = Image.open(io.BytesIO(standee_art[1]))
+                comp = _place_standee(comp, st, center_x_rel=0.295, bottom_y_rel=0.71, height_rel=0.33)
+                comp = _place_standee(comp, st, center_x_rel=0.705, bottom_y_rel=0.71, height_rel=0.33)
+            lobby_stage = run_stage / f"{ev_code}-pitch-lobby-3d.png"
+            lobby_out = pitch_dir / f"{ev_code}-pitch-lobby-3d.png"
+            comp.save(lobby_stage)
+            lobby_out_bytes = lobby_stage.read_bytes()
 
-    posm_out = pitch_dir / f"{ev_code}-pitch-posm-showcase.png"
-    build_posm_showcase(
-        event,
-        project_dir,
-        {
-            "invitation_a5_land": inv_art,
-            "badge_vip_9x13": badge_art,
-            "hashtag_handheld": hash_art,
-            "voucher_dl": vouch_art,
-        },
-        posm_out,
-    )
+        posm_stage = run_stage / f"{ev_code}-pitch-posm-showcase.png"
+        posm_out = pitch_dir / f"{ev_code}-pitch-posm-showcase.png"
+        build_posm_showcase(
+            event,
+            project_dir,
+            {
+                "invitation_a5_land": inv_art,
+                "badge_vip_9x13": badge_art,
+                "hashtag_handheld": hash_art,
+                "voucher_dl": vouch_art,
+            },
+            posm_stage,
+        )
+        posm_out_bytes = posm_stage.read_bytes()
 
-    deck_pdf = pitch_dir / f"{ev_code}-pitching-deck.pdf"
-    build_pitch_deck(event, project_dir, stage_out, lobby_out, posm_out, led_art, deck_pdf)
-    kv_engine.write_intermediate_manifest(
-        pitch_dir,
-        approved_fp,
-        [p for p in (stage_out, lobby_out, posm_out) if p is not None],
-    )
+        deck_stage = run_stage / f"{ev_code}-pitching-deck.pdf"
+        deck_pdf = pitch_dir / f"{ev_code}-pitching-deck.pdf"
+        build_pitch_deck(
+            event,
+            project_dir,
+            (stage_stage, stage_out_bytes) if stage_out_bytes is not None else None,
+            (lobby_stage, lobby_out_bytes) if lobby_out_bytes is not None else None,
+            (posm_stage, posm_out_bytes),
+            led_art,
+            deck_stage,
+        )
+
+        published_hashes: dict[str, str] = {}
+        with kv_engine.project_lock(project_dir):
+            live_event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
+            content_lock.enforce_lock(live_event)
+            live_bundle = kv_engine.load_verified_approved_snapshot(project_dir, live_event)
+            if live_bundle["fingerprint"] != approved_fp:
+                raise PermissionError(
+                    "[GATE 2 CHẶN] Bản Key Visual được duyệt đã thay đổi trong lúc chạy `eda pitch`. "
+                    "Hủy công bố đầu ra cũ; hãy chạy lại `eda pitch`."
+                )
+            if stage_stage and stage_out and stage_out_bytes is not None:
+                os.replace(stage_stage, stage_out)
+                published_hashes[stage_out.name] = hashlib.sha256(stage_out_bytes).hexdigest()
+            if lobby_stage and lobby_out and lobby_out_bytes is not None:
+                os.replace(lobby_stage, lobby_out)
+                published_hashes[lobby_out.name] = hashlib.sha256(lobby_out_bytes).hexdigest()
+            os.replace(posm_stage, posm_out)
+            published_hashes[posm_out.name] = hashlib.sha256(posm_out_bytes).hexdigest()
+            os.replace(deck_stage, deck_pdf)
+            kv_engine.write_intermediate_manifest(
+                pitch_dir,
+                approved_fp,
+                file_hashes=published_hashes,
+                merge_same_kv=False,
+                png_dir=pitch_dir,
+            )
+    finally:
+        if run_stage.exists():
+            shutil.rmtree(run_stage, ignore_errors=True)
 
     return {
         "stage_3d": str(stage_out) if stage_out else None,

@@ -375,8 +375,12 @@ def write_gate1_snapshot(
     fingerprint: str,
     asset_bytes: dict[str, bytes | None],
     asset_exts: dict[str, str],
+    pdf_name: str = "",
+    pdf_sha256: str = "",
+    overview_name: str = "",
+    overview_sha256: str = "",
 ) -> Path:
-    """Write an immutable snapshot of Gate 1 identity + exact rendered asset bytes."""
+    """Write an immutable snapshot of Gate 1 identity + exact rendered asset bytes + artifact checksums."""
     identity = build_gate1_identity_payload(event)
     assets_out = snapshot_dir / "assets"
     assets_out.mkdir(parents=True, exist_ok=True)
@@ -402,9 +406,47 @@ def write_gate1_snapshot(
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "identity": identity,
         "snapshot_files": saved_files,
+        "artifacts": {
+            "pdf_name": pdf_name,
+            "pdf_sha256": pdf_sha256,
+            "overview_name": overview_name,
+            "overview_sha256": overview_sha256,
+        },
     }
     _atomic_write_json(snapshot_dir / "manifest.json", manifest)
     return snapshot_dir
+
+
+def verify_gate1_reusable_artifacts(out_dir: Path, snap_bundle: dict, expected_pdf_name: str) -> bool:
+    """Verify Gate 1 PDF (and overview if recorded) matches the manifest SHA-256 and has valid PDF header."""
+    artifacts = (snap_bundle.get("manifest") or {}).get("artifacts") or {}
+    expected_pdf_sha = (artifacts.get("pdf_sha256") or "").strip().lower()
+    if not expected_pdf_sha:
+        return False
+    pdf_path = out_dir / expected_pdf_name
+    if not pdf_path.is_file():
+        return False
+    try:
+        pdf_bytes = pdf_path.read_bytes()
+    except OSError:
+        return False
+    if len(pdf_bytes) < 5 or not pdf_bytes.startswith(b"%PDF-"):
+        return False
+    if hashlib.sha256(pdf_bytes).hexdigest() != expected_pdf_sha:
+        return False
+
+    ov_name = (artifacts.get("overview_name") or "").strip()
+    ov_sha = (artifacts.get("overview_sha256") or "").strip().lower()
+    if ov_name and ov_sha:
+        ov_path = out_dir / ov_name
+        if not ov_path.is_file():
+            return False
+        try:
+            if hashlib.sha256(ov_path.read_bytes()).hexdigest() != ov_sha:
+                return False
+        except OSError:
+            return False
+    return True
 
 
 def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_fingerprint: str) -> dict:
@@ -496,30 +538,64 @@ def _bytes_to_data_uri(path: Path | None, data: bytes | None) -> str:
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
-def write_intermediate_manifest(out_dir: Path, kv_fingerprint: str, png_paths: list[Path]) -> Path:
-    """Bind rendered intermediate PNGs (adapt/vdp/pitch) to the exact approved KV fingerprint."""
+def write_intermediate_manifest(
+    out_dir: Path,
+    kv_fingerprint: str,
+    png_paths: list[Path] | None = None,
+    file_hashes: dict[str, str] | None = None,
+    merge_same_kv: bool = False,
+    png_dir: Path | None = None,
+) -> Path:
+    """Bind rendered intermediate PNGs (adapt/vdp/pitch) to the exact approved KV fingerprint.
+
+    Prefer passing precomputed `file_hashes` computed from private staged bytes before publishing
+    so concurrent runs cannot overwrite a shared path before hashing. When `merge_same_kv=True`,
+    existing valid entries belonging to the exact same `kv_fingerprint` are preserved.
+    """
+    mpath = out_dir / "kv-manifest.json"
     files_map: dict[str, str] = {}
-    for p in png_paths:
-        if p and p.is_file():
-            files_map[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
+
+    if merge_same_kv and mpath.is_file():
+        try:
+            existing = json.loads(mpath.read_text(encoding="utf-8"))
+            if (existing.get("kv_fingerprint") or "").strip().lower() == kv_fingerprint.strip().lower():
+                base_png_dir = png_dir or (out_dir / "png")
+                for fname, fsha in (existing.get("files") or {}).items():
+                    cand = base_png_dir / fname
+                    if not cand.is_file():
+                        cand = out_dir / fname
+                    if cand.is_file() and fsha:
+                        if hashlib.sha256(cand.read_bytes()).hexdigest() == str(fsha).lower():
+                            files_map[fname] = str(fsha).lower()
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    if file_hashes:
+        for fname, fsha in file_hashes.items():
+            if fname and fsha:
+                files_map[fname] = str(fsha).lower()
+    elif png_paths:
+        for p in png_paths:
+            if p and p.is_file():
+                files_map[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
+
     manifest = {
         "schema": "eda-intermediate-v1",
         "kv_fingerprint": kv_fingerprint,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "files": files_map,
     }
-    mpath = out_dir / "kv-manifest.json"
     atomic_write_json(mpath, manifest)
     return mpath
 
 
-def verify_intermediate_png(
+def load_verified_intermediate_png(
     out_dir: Path,
     png_path: Path | None,
     expected_fp: str,
     strict_on_stale: bool = False,
-) -> Path | None:
-    """Verify an intermediate PNG belongs to `expected_fp` and matches its recorded SHA-256."""
+) -> tuple[Path, bytes] | None:
+    """Read an intermediate PNG ONCE, verify it matches `expected_fp` and recorded SHA-256, and return `(path, bytes)`."""
     if not png_path or not png_path.is_file():
         return None
     mpath = out_dir / "kv-manifest.json"
@@ -552,14 +628,26 @@ def verify_intermediate_png(
                 f"[GATE 2 CHẶN] Ảnh `{png_path.name}` không có trong `kv-manifest.json` tại `{out_dir}`. Hãy xuất lại."
             )
         return None
-    actual_sha = hashlib.sha256(png_path.read_bytes()).hexdigest()
-    if actual_sha != expected_sha:
+    raw_bytes = png_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha != str(expected_sha).lower():
         if strict_on_stale:
             raise PermissionError(
                 f"[GATE 2 CHẶN] Ảnh trung gian `{png_path.name}` đã bị sửa sau khi xuất. Hãy xuất lại bước trước."
             )
         return None
-    return png_path
+    return png_path, raw_bytes
+
+
+def verify_intermediate_png(
+    out_dir: Path,
+    png_path: Path | None,
+    expected_fp: str,
+    strict_on_stale: bool = False,
+) -> Path | None:
+    """Backward-compatible wrapper returning only the verified Path."""
+    res = load_verified_intermediate_png(out_dir, png_path, expected_fp, strict_on_stale=strict_on_stale)
+    return res[0] if res else None
 
 
 def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, dict]:

@@ -270,22 +270,30 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
     elif venue_photo_bytes is not None:
         stage_uri = _b64_bytes(venue_photo_path, venue_photo_bytes)
     else:
-        verified_pitch_stage = kv_engine.verify_intermediate_png(
+        verified_pitch_stage = kv_engine.load_verified_intermediate_png(
             pitch_dir,
             pitch_dir / f"{ev_code}-pitch-stage-3d.png",
             rendered_gate1_fp,
             strict_on_stale=False,
         )
-        fallback_stage = verified_pitch_stage or (default_venues / "stage-auditorium.jpg")
-        stage_uri = _b64(fallback_stage)
-    verified_pitch_lobby = kv_engine.verify_intermediate_png(
-        pitch_dir,
-        pitch_dir / f"{ev_code}-pitch-lobby-3d.png",
-        rendered_gate1_fp,
-        strict_on_stale=False,
-    )
-    foyer_src = _resolve_asset(project_dir, untra.get("foyer_3d")) or verified_pitch_lobby or (default_venues / "lobby-luxury.jpg")
-    foyer_uri = _b64(foyer_src)
+        if verified_pitch_stage is not None:
+            stage_uri = _b64_bytes(verified_pitch_stage[0], verified_pitch_stage[1])
+        else:
+            stage_uri = _b64(default_venues / "stage-auditorium.jpg")
+    foyer_override = _resolve_asset(project_dir, untra.get("foyer_3d"))
+    if foyer_override:
+        foyer_uri = _b64(foyer_override)
+    else:
+        verified_pitch_lobby = kv_engine.load_verified_intermediate_png(
+            pitch_dir,
+            pitch_dir / f"{ev_code}-pitch-lobby-3d.png",
+            rendered_gate1_fp,
+            strict_on_stale=False,
+        )
+        if verified_pitch_lobby is not None:
+            foyer_uri = _b64_bytes(verified_pitch_lobby[0], verified_pitch_lobby[1])
+        else:
+            foyer_uri = _b64(default_venues / "lobby-luxury.jpg")
 
     primary = theme["primary"]
     accent = theme["accent"]
@@ -717,35 +725,36 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         pdf_name = f"{ev_code}-gate1-kv-v{ver_num}-{fp_short}.pdf"
         overview_name = f"gate1-kv-v{ver_num}-{fp_short}-overview.png"
 
-        # Nếu thư mục bản xuất này đã có snapshot hợp lệ nguyên vẹn + PDF -> tái sử dụng, tuyệt đối không ghi đè làm hỏng bản đã duyệt
+        # Nếu thư mục bản xuất này đã có snapshot hợp lệ VÀ PDF nguyên vẹn đúng SHA-256 -> tái sử dụng
         existing_pdf = out_dir / pdf_name
         existing_snap = out_dir / "snapshot"
         if existing_pdf.is_file() and (existing_snap / "manifest.json").is_file():
             try:
-                kv_engine.load_verified_snapshot(project_dir, str(existing_snap), rendered_gate1_fp)
-                rel_snap = str(existing_snap.relative_to(project_dir)).replace("\\", "/")
-                reg = kv_engine.record_gate1_export(
-                    project_dir,
-                    version=ver_num,
-                    fingerprint=rendered_gate1_fp,
-                    pdf_path=str(existing_pdf),
-                    snapshot_dir=rel_snap,
-                    cycle_version=cycle_version,
-                )
-                existing_ov = out_dir / overview_name
-                return {
-                    "mode": "gate1_kv",
-                    "version": ver_num,
-                    "cycle_version": cycle_version,
-                    "pdf": str(existing_pdf),
-                    "overview": str(existing_ov) if existing_ov.is_file() else None,
-                    "slides_dir": str(out_dir / "slides-png"),
-                    "snapshot_dir": str(existing_snap),
-                    "kv_fingerprint": rendered_gate1_fp,
-                    "registered": reg["registered"],
-                    "stale_cycle": reg["stale_cycle"],
-                    "reused_existing": True,
-                }
+                existing_bundle = kv_engine.load_verified_snapshot(project_dir, str(existing_snap), rendered_gate1_fp)
+                if kv_engine.verify_gate1_reusable_artifacts(out_dir, existing_bundle, pdf_name):
+                    rel_snap = str(existing_snap.relative_to(project_dir)).replace("\\", "/")
+                    reg = kv_engine.record_gate1_export(
+                        project_dir,
+                        version=ver_num,
+                        fingerprint=rendered_gate1_fp,
+                        pdf_path=str(existing_pdf),
+                        snapshot_dir=rel_snap,
+                        cycle_version=cycle_version,
+                    )
+                    existing_ov = out_dir / overview_name
+                    return {
+                        "mode": "gate1_kv",
+                        "version": ver_num,
+                        "cycle_version": cycle_version,
+                        "pdf": str(existing_pdf),
+                        "overview": str(existing_ov) if existing_ov.is_file() else None,
+                        "slides_dir": str(out_dir / "slides-png"),
+                        "snapshot_dir": str(existing_snap),
+                        "kv_fingerprint": rendered_gate1_fp,
+                        "registered": reg["registered"],
+                        "stale_cycle": reg["stale_cycle"],
+                        "reused_existing": True,
+                    }
             except PermissionError:
                 pass
 
@@ -792,6 +801,11 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         sheet = qa.build_contact_sheet(slide_pngs, work_dir / overview_name)
 
         if gate1_only:
+            pdf_bytes = pdf_path.read_bytes()
+            if len(pdf_bytes) < 5 or not pdf_bytes.startswith(b"%PDF-"):
+                raise RuntimeError(f"PDF Gate 1 xuất ra không hợp lệ hoặc rỗng: {pdf_path}")
+            pdf_sha = hashlib.sha256(pdf_bytes).hexdigest()
+            ov_sha = hashlib.sha256(sheet.read_bytes()).hexdigest() if (sheet and Path(sheet).is_file()) else ""
             staged_snap = work_dir / "snapshot"
             kv_engine.write_gate1_snapshot(
                 snapshot_dir=staged_snap,
@@ -801,23 +815,48 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 fingerprint=rendered_gate1_fp,
                 asset_bytes=rendered_asset_bytes,
                 asset_exts=rendered_asset_exts,
+                pdf_name=pdf_name,
+                pdf_sha256=pdf_sha,
+                overview_name=overview_name if ov_sha else "",
+                overview_sha256=ov_sha,
             )
-            kv_engine.load_verified_snapshot(project_dir, str(staged_snap), rendered_gate1_fp)
+            staged_bundle = kv_engine.load_verified_snapshot(project_dir, str(staged_snap), rendered_gate1_fp)
+            if not kv_engine.verify_gate1_reusable_artifacts(work_dir, staged_bundle, pdf_name):
+                raise RuntimeError("Kiểm tra toàn vẹn PDF Gate 1 trong staging thất bại.")
 
             with kv_engine.project_lock(project_dir):
                 reused = False
                 if (out_dir / pdf_name).is_file() and (out_dir / "snapshot" / "manifest.json").is_file():
                     try:
-                        kv_engine.load_verified_snapshot(project_dir, str(out_dir / "snapshot"), rendered_gate1_fp)
-                        reused = True
+                        live_snap = kv_engine.load_verified_snapshot(project_dir, str(out_dir / "snapshot"), rendered_gate1_fp)
+                        if kv_engine.verify_gate1_reusable_artifacts(out_dir, live_snap, pdf_name):
+                            reused = True
                     except PermissionError:
                         reused = False
                 if reused:
                     shutil.rmtree(work_dir, ignore_errors=True)
                 else:
-                    if out_dir.exists():
-                        shutil.rmtree(out_dir)
-                    os.replace(work_dir, out_dir)
+                    g1_backup = out_dir.parent / f".gate1-backup-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+                    moved_old = False
+                    published_g1 = False
+                    restored_g1 = False
+                    try:
+                        if out_dir.exists():
+                            os.replace(out_dir, g1_backup)
+                            moved_old = True
+                        os.replace(work_dir, out_dir)
+                        published_g1 = True
+                    except Exception:
+                        if moved_old and g1_backup.exists() and not out_dir.exists():
+                            try:
+                                os.replace(g1_backup, out_dir)
+                                restored_g1 = True
+                            except Exception:
+                                restored_g1 = False
+                        raise
+                    finally:
+                        if (published_g1 or restored_g1) and g1_backup.exists():
+                            shutil.rmtree(g1_backup, ignore_errors=True)
 
             final_pdf = out_dir / pdf_name
             final_snap = out_dir / "snapshot"

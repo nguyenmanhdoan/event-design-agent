@@ -31,8 +31,12 @@ Commands:
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
 import sys
+import uuid
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -179,77 +183,126 @@ def cmd_adapt(args: list[str]) -> int:
     for d in (png_dir, pdf_dir, html_dir):
         d.mkdir(parents=True, exist_ok=True)
 
+    run_stage = out_root / f".stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    stage_png_dir = run_stage / "png"
+    stage_pdf_dir = run_stage / "print-pdf"
+    stage_html_dir = run_stage / "html"
+    for d in (stage_png_dir, stage_pdf_dir, stage_html_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
     lock_hash = qa.content_lock_hash(event)
     ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
     qa_results = []
     sheet_items: list[tuple[str, Path]] = []
+    staged_png_moves: list[tuple[Path, Path, str]] = []
+    staged_file_moves: list[tuple[Path, Path]] = []
 
-    with sync_playwright() as pw:
-        browser = composer.launch_chromium(pw)
-        for key in target_keys:
-            preset = presets.get_preset(key)
-            w, h = preset["w"], preset["h"]
-            page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2 if max(w, h) <= 1600 else 1)
+    try:
+        with sync_playwright() as pw:
+            browser = composer.launch_chromium(pw)
+            for key in target_keys:
+                preset = presets.get_preset(key)
+                w, h = preset["w"], preset["h"]
+                page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2 if max(w, h) <= 1600 else 1)
 
-            html_doc = composer.compose_item_html(event, key, preset, pdir)
-            html_file = html_dir / f"{key}.html"
-            html_file.write_text(html_doc, encoding="utf-8")
+                html_doc = composer.compose_item_html(event, key, preset, pdir)
+                stage_html_file = stage_html_dir / f"{key}.html"
+                stage_html_file.write_text(html_doc, encoding="utf-8")
+                staged_file_moves.append((stage_html_file, html_dir / f"{key}.html"))
 
-            page.goto(html_file.as_uri())
-            page.wait_for_load_state("networkidle")
-            page.evaluate("document.fonts.ready")
-            dom_rep = page.evaluate(qa.FIT_AND_CHECK_JS)
+                page.goto(stage_html_file.as_uri())
+                page.wait_for_load_state("networkidle")
+                page.evaluate("document.fonts.ready")
+                dom_rep = page.evaluate(qa.FIT_AND_CHECK_JS)
 
-            png_path = png_dir / f"{ev_code}-{key}.png"
-            page.locator("#page").screenshot(path=str(png_path))
-            sheet_items.append((f"{key} ({preset['name'][:26]})", png_path))
+                png_name = f"{ev_code}-{key}.png"
+                stage_png_path = stage_png_dir / png_name
+                final_png_path = png_dir / png_name
+                page.locator("#page").screenshot(path=str(stage_png_path))
+                png_sha = hashlib.sha256(stage_png_path.read_bytes()).hexdigest()
+                staged_png_moves.append((stage_png_path, final_png_path, png_sha))
+                sheet_items.append((f"{key} ({preset['name'][:26]})", final_png_path))
 
-            pdf_info = None
-            if preset["is_print"] or key.endswith("slide_16x9"):
-                raw_pdf = html_dir / f"{key}-raw.pdf"
-                page.pdf(
-                    path=str(raw_pdf),
-                    width=f"{w}px",
-                    height=f"{h}px",
-                    print_background=True,
-                    margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
-                )
-                out_pdf = pdf_dir / f"{ev_code}-{key}-prepress.pdf"
-                pdf_info = prepress.add_prepress_marks(raw_pdf, out_pdf, preset, f"{ev_code}-{key.upper()}")
-                if want_cmyk and preset["is_print"]:
-                    pdf_info["cmyk"] = prepress.convert_pdf_to_cmyk(
-                        out_pdf,
-                        pdf_dir / f"{ev_code}-{key}-cmyk.pdf",
-                        fallback_png=png_path,
-                        preset=preset,
-                        job_slug=f"{ev_code}-{key.upper()}",
+                pdf_info = None
+                if preset["is_print"] or key.endswith("slide_16x9"):
+                    raw_pdf = stage_html_dir / f"{key}-raw.pdf"
+                    page.pdf(
+                        path=str(raw_pdf),
+                        width=f"{w}px",
+                        height=f"{h}px",
+                        print_background=True,
+                        margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
                     )
+                    stage_out_pdf = stage_pdf_dir / f"{ev_code}-{key}-prepress.pdf"
+                    final_out_pdf = pdf_dir / f"{ev_code}-{key}-prepress.pdf"
+                    pdf_info = prepress.add_prepress_marks(raw_pdf, stage_out_pdf, preset, f"{ev_code}-{key.upper()}")
+                    staged_file_moves.append((stage_out_pdf, final_out_pdf))
+                    if want_cmyk and preset["is_print"]:
+                        stage_cmyk_pdf = stage_pdf_dir / f"{ev_code}-{key}-cmyk.pdf"
+                        final_cmyk_pdf = pdf_dir / f"{ev_code}-{key}-cmyk.pdf"
+                        pdf_info["cmyk"] = prepress.convert_pdf_to_cmyk(
+                            stage_out_pdf,
+                            stage_cmyk_pdf,
+                            fallback_png=stage_png_path,
+                            preset=preset,
+                            job_slug=f"{ev_code}-{key.upper()}",
+                        )
+                        if stage_cmyk_pdf.is_file():
+                            staged_file_moves.append((stage_cmyk_pdf, final_cmyk_pdf))
 
-            res = qa.evaluate_dom_qa(key, preset, dom_rep)
-            res["png"] = str(png_path)
-            if pdf_info:
-                res["pdf"] = pdf_info
-            qa_results.append(res)
-            page.close()
-        browser.close()
+                res = qa.evaluate_dom_qa(key, preset, dom_rep)
+                res["png"] = str(final_png_path)
+                if pdf_info:
+                    res["pdf"] = pdf_info
+                qa_results.append(res)
+                page.close()
+            browser.close()
 
-    sheet_path = qa.build_contact_sheet(sheet_items, out_root / "overview-contact-sheet.png")
-    kv_engine.write_intermediate_manifest(
-        out_root,
-        approved_bundle["fingerprint"],
-        [p for _, p in sheet_items],
-    )
-    summary = {
-        "event": (event.get("event") or {}).get("name"),
-        "kv_fingerprint": approved_bundle["fingerprint"],
-        "content_lock_hash": lock_hash,
-        "total": len(qa_results),
-        "errors": sum(len(r["errors"]) for r in qa_results),
-        "warnings": sum(len(r["warnings"]) for r in qa_results),
-        "contact_sheet": str(sheet_path) if sheet_path else None,
-        "items": qa_results,
-    }
-    (out_root / "qa-report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Công bố nguyên tử PNG + PDF + kv-manifest.json (tính từ bytes riêng trong staging) dưới project_lock
+        published_hashes: dict[str, str] = {}
+        with kv_engine.project_lock(pdir):
+            live_event = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if "--force" not in args:
+                content_lock.enforce_lock(live_event)
+            live_bundle = kv_engine.load_verified_approved_snapshot(pdir, live_event)
+            if live_bundle["fingerprint"] != approved_bundle["fingerprint"]:
+                raise PermissionError(
+                    "[GATE 2 CHẶN] Bản Key Visual được duyệt đã thay đổi trong lúc chạy `eda adapt`. "
+                    "Hủy công bố đầu ra cũ; hãy chạy lại `eda adapt`."
+                )
+
+            for src_p, dst_p, sha_val in staged_png_moves:
+                os.replace(src_p, dst_p)
+                published_hashes[dst_p.name] = sha_val
+            for src_f, dst_f in staged_file_moves:
+                if src_f.is_file():
+                    os.replace(src_f, dst_f)
+
+            kv_engine.write_intermediate_manifest(
+                out_root,
+                approved_bundle["fingerprint"],
+                file_hashes=published_hashes,
+                merge_same_kv=True,
+                png_dir=png_dir,
+            )
+            sheet_path = qa.build_contact_sheet(sheet_items, out_root / "overview-contact-sheet.png")
+            summary = {
+                "event": (event.get("event") or {}).get("name"),
+                "kv_fingerprint": approved_bundle["fingerprint"],
+                "content_lock_hash": lock_hash,
+                "total": len(qa_results),
+                "errors": sum(len(r["errors"]) for r in qa_results),
+                "warnings": sum(len(r["warnings"]) for r in qa_results),
+                "contact_sheet": str(sheet_path) if sheet_path else None,
+                "items": qa_results,
+            }
+            kv_engine.atomic_write_json(out_root / "qa-report.json", summary)
+    except PermissionError as e:
+        print(str(e))
+        return 2
+    finally:
+        if run_stage.exists():
+            shutil.rmtree(run_stage, ignore_errors=True)
 
     print(f"[OK] Đã adapt {len(qa_results)} hạng mục sự kiện (Lock Hash: {lock_hash})")
     print(f"     Bảng duyệt tổng quan: {sheet_path}")

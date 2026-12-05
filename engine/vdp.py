@@ -9,6 +9,10 @@ Reads CSV or Excel (.xlsx) files and generates:
 from __future__ import annotations
 
 import csv
+import hashlib
+import os
+import shutil
+import uuid
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -62,56 +66,80 @@ def run_vdp_batch(
     w, h = preset["w"], preset["h"]
     merged_writer = PdfWriter()
     png_files: list[tuple[str, Path]] = []
+    run_stage = out_dir / f".stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    stage_png_dir = run_stage / "png"
+    stage_png_dir.mkdir(parents=True, exist_ok=True)
+    staged_png_moves: list[tuple[Path, Path, str]] = []
 
-    with sync_playwright() as pw:
-        browser = composer.launch_chromium(pw)
-        page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
+    try:
+        with sync_playwright() as pw:
+            browser = composer.launch_chromium(pw)
+            page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
 
-        for idx, row in enumerate(rows, 1):
-            html_doc = composer.compose_item_html(event, preset_key, preset, project_dir, item_override=row)
-            html_file = tmp_dir / f"{idx:03d}.html"
-            html_file.write_text(html_doc, encoding="utf-8")
+            for idx, row in enumerate(rows, 1):
+                html_doc = composer.compose_item_html(event, preset_key, preset, project_dir, item_override=row)
+                html_file = tmp_dir / f"{idx:03d}.html"
+                html_file.write_text(html_doc, encoding="utf-8")
 
-            page.goto(html_file.as_uri())
-            page.wait_for_load_state("networkidle")
-            page.evaluate("document.fonts.ready")
-            page.evaluate(qa.FIT_AND_CHECK_JS)
+                page.goto(html_file.as_uri())
+                page.wait_for_load_state("networkidle")
+                page.evaluate("document.fonts.ready")
+                page.evaluate(qa.FIT_AND_CHECK_JS)
 
-            slug_name = (row.get("name") or row.get("serial") or f"item-{idx:03d}").replace(" ", "_")
-            safe_slug = "".join(ch for ch in slug_name if ch.isalnum() or ch in ("_", "-"))[:36] or f"item-{idx:03d}"
-            png_path = png_dir / f"{idx:03d}-{safe_slug}.png"
-            page.locator("#page").screenshot(path=str(png_path))
-            png_files.append((f"#{idx} {row.get('name') or row.get('serial') or ''}", png_path))
+                slug_name = (row.get("name") or row.get("serial") or f"item-{idx:03d}").replace(" ", "_")
+                safe_slug = "".join(ch for ch in slug_name if ch.isalnum() or ch in ("_", "-"))[:36] or f"item-{idx:03d}"
+                fname = f"{idx:03d}-{safe_slug}.png"
+                stage_png_path = stage_png_dir / fname
+                final_png_path = png_dir / fname
+                page.locator("#page").screenshot(path=str(stage_png_path))
+                png_sha = hashlib.sha256(stage_png_path.read_bytes()).hexdigest()
+                staged_png_moves.append((stage_png_path, final_png_path, png_sha))
+                png_files.append((f"#{idx} {row.get('name') or row.get('serial') or ''}", final_png_path))
 
-            raw_pdf = tmp_dir / f"{idx:03d}-raw.pdf"
-            page.pdf(
-                path=str(raw_pdf),
-                width=f"{w}px",
-                height=f"{h}px",
-                print_background=True,
-                margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
-            )
-            marked_pdf = tmp_dir / f"{idx:03d}-marked.pdf"
-            ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
-            prepress.add_prepress_marks(raw_pdf, marked_pdf, preset, f"{ev_code}-{preset_key.upper()}-{idx:03d}")
+                raw_pdf = tmp_dir / f"{idx:03d}-raw.pdf"
+                page.pdf(
+                    path=str(raw_pdf),
+                    width=f"{w}px",
+                    height=f"{h}px",
+                    print_background=True,
+                    margin={"top": "0px", "right": "0px", "bottom": "0px", "left": "0px"},
+                )
+                marked_pdf = tmp_dir / f"{idx:03d}-marked.pdf"
+                ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
+                prepress.add_prepress_marks(raw_pdf, marked_pdf, preset, f"{ev_code}-{preset_key.upper()}-{idx:03d}")
 
-            reader = PdfReader(str(marked_pdf))
-            for p in reader.pages:
-                merged_writer.add_page(p)
+                reader = PdfReader(str(marked_pdf))
+                for p in reader.pages:
+                    merged_writer.add_page(p)
 
-        browser.close()
+            browser.close()
 
-    combined_pdf = out_dir / f"{preset_key}-batch-print.pdf"
-    with open(combined_pdf, "wb") as f:
-        merged_writer.write(f)
+        published_hashes: dict[str, str] = {}
+        with kv_engine.project_lock(project_dir):
+            for src_p, dst_p, sha_val in staged_png_moves:
+                os.replace(src_p, dst_p)
+                published_hashes[dst_p.name] = sha_val
+            if kv_fingerprint:
+                kv_engine.write_intermediate_manifest(
+                    out_dir,
+                    kv_fingerprint,
+                    file_hashes=published_hashes,
+                    merge_same_kv=False,
+                    png_dir=png_dir,
+                )
 
-    cmyk_res = None
-    if cmyk and preset.get("is_print"):
-        cmyk_res = prepress.convert_pdf_to_cmyk(combined_pdf, out_dir / f"{preset_key}-batch-cmyk.pdf")
+            combined_pdf = out_dir / f"{preset_key}-batch-print.pdf"
+            with open(combined_pdf, "wb") as f:
+                merged_writer.write(f)
 
-    sheet_path = qa.build_contact_sheet(png_files[:12], out_dir / "preview-contact-sheet.png")
-    if kv_fingerprint:
-        kv_engine.write_intermediate_manifest(out_dir, kv_fingerprint, [p for _, p in png_files])
+            cmyk_res = None
+            if cmyk and preset.get("is_print"):
+                cmyk_res = prepress.convert_pdf_to_cmyk(combined_pdf, out_dir / f"{preset_key}-batch-cmyk.pdf")
+
+            sheet_path = qa.build_contact_sheet(png_files[:12], out_dir / "preview-contact-sheet.png")
+    finally:
+        if run_stage.exists():
+            shutil.rmtree(run_stage, ignore_errors=True)
     return {
         "preset": preset_key,
         "count": len(rows),
