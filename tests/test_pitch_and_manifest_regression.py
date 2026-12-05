@@ -448,6 +448,86 @@ class TestPitchAndManifestRegression(unittest.TestCase):
             self.assertNotIn("badge_vip_9x13:", out_txt2)
             self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] voucher_dl:", out_txt2)
 
+    def test_stale_and_malformed_vdp_optional_assets_reversed_roles(self):
+        """Mirrored VDP coverage: malformed badge_vip_9x13 manifest paired with stale then fresh voucher_dl."""
+        import contextlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "proj"
+            _, new_fp = _setup_approved_project(proj, mode="both")
+            old_fp = "8" * 64
+
+            _write_adapt_dir(
+                proj / "output" / "adapt",
+                "REG26",
+                new_fp,
+                {"holding_slide_16x9": (20, 210, 80)},
+            )
+
+            # Case 1: badge_vip_9x13 has malformed manifest JSON structure, voucher_dl has stale KV
+            badge_dir = proj / "output" / "vdp-badge_vip_9x13"
+            _write_png(badge_dir / "png" / "001-vip.png", (210, 20, 20))
+            (badge_dir / "kv-manifest.json").write_text(
+                json.dumps({"kv_fingerprint": new_fp, "files": ["not-a-dict"]}),
+                encoding="utf-8",
+            )
+            vouch_dir = proj / "output" / "vdp-voucher_dl"
+            old_vouch = _write_png(vouch_dir / "png" / "001-voucher.png", (210, 20, 20))
+            kv_engine.write_intermediate_manifest(
+                vouch_dir,
+                old_fp,
+                file_hashes={"001-voucher.png": hashlib.sha256(old_vouch).hexdigest()},
+                merge_same_kv=False,
+                png_dir=vouch_dir / "png",
+            )
+
+            captured_posm: dict = {}
+
+            def _capture_posm(event, project_dir, items, out_path: Path):
+                captured_posm.update(items)
+                return _fake_posm_showcase(event, project_dir, items, out_path)
+
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(mockup3d, "build_posm_showcase", side_effect=_capture_posm),
+                mock.patch.object(mockup3d, "build_pitch_deck", side_effect=_fake_pitch_deck_factory({})),
+                contextlib.redirect_stdout(stdout_buf),
+            ):
+                rc = eda.cmd_pitch([str(proj)])
+
+            out_txt = stdout_buf.getvalue()
+            self.assertEqual(rc, 0)
+            self.assertIsNone(captured_posm["badge_vip_9x13"])
+            self.assertIsNone(captured_posm["voucher_dl"])
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] badge_vip_9x13:", out_txt)
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] voucher_dl:", out_txt)
+
+            # Case 2: voucher_dl updated with a fresh PNG alongside an earlier stale filename -> fresh verified voucher is used!
+            fresh_vouch = _write_png(vouch_dir / "png" / "002-voucher-fresh.png", (40, 220, 170))
+            kv_engine.write_intermediate_manifest(
+                vouch_dir,
+                new_fp,
+                file_hashes={"002-voucher-fresh.png": hashlib.sha256(fresh_vouch).hexdigest()},
+                merge_same_kv=False,
+                png_dir=vouch_dir / "png",
+            )
+            captured_posm.clear()
+            stdout_buf2 = io.StringIO()
+            with (
+                mock.patch.object(mockup3d, "build_posm_showcase", side_effect=_capture_posm),
+                mock.patch.object(mockup3d, "build_pitch_deck", side_effect=_fake_pitch_deck_factory({})),
+                contextlib.redirect_stdout(stdout_buf2),
+            ):
+                rc2 = eda.cmd_pitch([str(proj)])
+
+            out_txt2 = stdout_buf2.getvalue()
+            self.assertEqual(rc2, 0)
+            self.assertIsNone(captured_posm["badge_vip_9x13"])
+            self.assertIsNotNone(captured_posm["voucher_dl"])
+            self.assertEqual(captured_posm["voucher_dl"][1], fresh_vouch)
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] badge_vip_9x13:", out_txt2)
+            self.assertNotIn("voucher_dl:", out_txt2)
+
     def test_snapshot_rejects_injected_file_for_empty_slot(self):
         """Regression guard for v2.3.3: snapshot asset assigned to an empty identity slot must be rejected."""
         with tempfile.TemporaryDirectory() as tmp:

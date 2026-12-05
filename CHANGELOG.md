@@ -2,6 +2,11 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.6] - 2026-12-05
+
+### Tests
+* **Bổ sung ca kiểm thử đảo vai VIP và voucher (`tests/test_pitch_and_manifest_regression.py`):** Thêm `test_stale_and_malformed_vdp_optional_assets_reversed_roles` kiểm tra chiều ngược lại (`badge_vip_9x13` có `kv-manifest.json` sai cấu trúc đi cùng `voucher_dl` thuộc KV cũ và sau đó có bản mới xếp sau tệp cũ) để giữ độ phủ đối xứng cho cả hai loại ảnh VDP.
+
 ## [2.3.5] - 2026-12-05
 
 ### Fixed
