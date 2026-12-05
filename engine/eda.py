@@ -175,6 +175,10 @@ def cmd_adapt(args: list[str]) -> int:
     raw_presets = _opt(args, "--presets")
     target_keys = [k.strip() for k in raw_presets.split(",") if k.strip()] if raw_presets else (event.get("deliverables") or presets.DEFAULT_EVENT_PACK)
     want_cmyk = "--cmyk" in args
+    kv_variant = (_opt(args, "--kv-variant", "auto") or "auto").strip().lower()
+    if kv_variant not in ("auto", "master", "gala"):
+        print("[ERROR] `--kv-variant` chỉ nhận: auto, master, gala")
+        return 1
 
     out_root = pdir / "output" / "adapt"
     png_dir = out_root / "png"
@@ -205,7 +209,7 @@ def cmd_adapt(args: list[str]) -> int:
                 w, h = preset["w"], preset["h"]
                 page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2 if max(w, h) <= 1600 else 1)
 
-                html_doc = composer.compose_item_html(event, key, preset, pdir)
+                html_doc = composer.compose_item_html(event, key, preset, pdir, kv_variant=kv_variant)
                 stage_html_file = stage_html_dir / f"{key}.html"
                 stage_html_file.write_text(html_doc, encoding="utf-8")
                 staged_file_moves.append((stage_html_file, html_dir / f"{key}.html"))
@@ -385,7 +389,7 @@ def cmd_vdp(args: list[str]) -> int:
 
 def cmd_kv(args: list[str]) -> int:
     if len(args) < 2:
-        print("Dùng: eda kv prompt|logo-prompt|set|approve|reject <project_dir> [options]")
+        print("Dùng: eda kv prompt|logo-prompt|slogan-prompt|gala-prompt|set|approve|reject <project_dir> [options]")
         return 1
     sub, pdir = args[0], Path(args[1]).resolve()
     rest = args[2:]
@@ -402,15 +406,45 @@ def cmd_kv(args: list[str]) -> int:
         print(f"[ANNIVERSARY / MILESTONE LOGO 3D — {res['milestone']}]\n")
         print(res["prompt"])
         return 0
-    if sub == "set":
-        kv = kv_engine.apply_kv_assets(
-            pdir,
-            bg_path=_opt(rest, "--bg"),
-            lockup_path=_opt(rest, "--lockup"),
-            milestone_logo_path=_opt(rest, "--milestone-logo"),
-            venue_photo_path=_opt(rest, "--venue-photo"),
-            overlay=_opt(rest, "--overlay"),
+    if sub == "slogan-prompt":
+        event = json.loads((pdir / "event.json").read_text(encoding="utf-8"))
+        opt_lbl = f"Option {_opt(rest, '--option', '1')}"
+        res = kv_engine.build_slogan_lockup_prompt(
+            event,
+            option_label=opt_lbl,
+            slogan_override=_opt(rest, "--slogan"),
+            style_override=_opt(rest, "--style"),
         )
+        print(f"[SLOGAN LOCKUP 3D — {res['option']}: {res['slogan']}]\n")
+        print(res["prompt"])
+        return 0
+    if sub == "gala-prompt":
+        event = json.loads((pdir / "event.json").read_text(encoding="utf-8"))
+        res = kv_engine.build_gala_lockup_prompt(
+            event,
+            gala_text=_opt(rest, "--text"),
+            style_override=_opt(rest, "--style"),
+        )
+        print(f"[GALA DINNER LOCKUP 3D — {res['gala_text']}]\n")
+        print(res["prompt"])
+        return 0
+    if sub == "set":
+        try:
+            kv = kv_engine.apply_kv_assets(
+                pdir,
+                bg_path=_opt(rest, "--bg"),
+                lockup_path=_opt(rest, "--lockup"),
+                slogan_lockup_path=_opt(rest, "--slogan-lockup"),
+                gala_lockup_path=_opt(rest, "--gala-lockup"),
+                gala_title=_opt(rest, "--gala-title"),
+                kv_variant_mode=_opt(rest, "--mode"),
+                milestone_logo_path=_opt(rest, "--milestone-logo"),
+                venue_photo_path=_opt(rest, "--venue-photo"),
+                overlay=_opt(rest, "--overlay"),
+            )
+        except (ValueError, FileNotFoundError) as e:
+            print(f"[ERROR] {e}")
+            return 1
         print(f"[OK] Đã cập nhật tài nguyên KV vào {pdir / 'event.json'}: {kv}")
         if kv.get("kv_approval_invalidated"):
             print("[GATE 1 RESET] Đã tự động hủy trạng thái duyệt KV cũ vì tài sản KV thay đổi. Chạy lại `eda gate1` và `eda kv approve --fingerprint <mã-gate1>` trước khi xuất deck.")

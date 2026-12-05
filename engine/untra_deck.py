@@ -20,6 +20,7 @@ import hashlib
 import html
 import json
 import os
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -186,6 +187,10 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         logo_bytes = approved_bundle["asset_bytes"]["brand_logo"]
         milestone_logo_path = approved_bundle["asset_paths"]["milestone_logo_image"]
         milestone_logo_bytes = approved_bundle["asset_bytes"]["milestone_logo_image"]
+        slogan_lockup_path = approved_bundle["asset_paths"].get("slogan_lockup_image")
+        slogan_lockup_bytes = approved_bundle["asset_bytes"].get("slogan_lockup_image")
+        gala_lockup_path = approved_bundle["asset_paths"].get("gala_lockup_image")
+        gala_lockup_bytes = approved_bundle["asset_bytes"].get("gala_lockup_image")
         venue_photo_path = approved_bundle["asset_paths"]["venue_photo"]
         venue_photo_bytes = approved_bundle["asset_bytes"]["venue_photo"]
         rendered_gate1_fp = approved_bundle["fingerprint"]
@@ -200,6 +205,8 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         concept_right_title_raw = ident["concept_right_title"]
         concept_right_body_raw = ident["concept_right_body"]
         overlay_css = ident["overlay"] or "rgba(6,11,25,0.28)"
+        gala_title_raw = (ident.get("gala_title") or "").strip()
+        kv_variant_mode = (ident.get("kv_variant_mode") or "").strip().lower()
     else:
         # Gate 1: đọc raw bytes đúng 1 lần để HTML/PDF, snapshot và dấu vân tay dùng cùng dữ liệu (chống TOCTOU)
         theme = composer.resolve_theme(event)
@@ -211,6 +218,10 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         milestone_logo_bytes = _read_asset_bytes(milestone_logo_path)
         lockup_path = _resolve_asset(project_dir, kv.get("lockup_image"))
         lockup_bytes = _read_asset_bytes(lockup_path)
+        slogan_lockup_path = _resolve_asset(project_dir, kv.get("slogan_lockup_image"))
+        slogan_lockup_bytes = _read_asset_bytes(slogan_lockup_path)
+        gala_lockup_path = _resolve_asset(project_dir, kv.get("gala_lockup_image"))
+        gala_lockup_bytes = _read_asset_bytes(gala_lockup_path)
         venue_photo_path = _resolve_asset(project_dir, untra.get("venue_photo"))
         venue_photo_bytes = _read_asset_bytes(venue_photo_path)
 
@@ -219,6 +230,8 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
             "brand_logo": logo_bytes,
             "milestone_logo_image": milestone_logo_bytes,
             "lockup_image": lockup_bytes,
+            "slogan_lockup_image": slogan_lockup_bytes,
+            "gala_lockup_image": gala_lockup_bytes,
             "venue_photo": venue_photo_bytes,
         }
         rendered_asset_exts = {
@@ -226,6 +239,8 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
             "brand_logo": logo_path.suffix if logo_path else ".png",
             "milestone_logo_image": milestone_logo_path.suffix if milestone_logo_path else ".png",
             "lockup_image": lockup_path.suffix if lockup_path else ".png",
+            "slogan_lockup_image": slogan_lockup_path.suffix if slogan_lockup_path else ".png",
+            "gala_lockup_image": gala_lockup_path.suffix if gala_lockup_path else ".png",
             "venue_photo": venue_photo_path.suffix if venue_photo_path else ".png",
         }
         rendered_gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event, asset_bytes_override=rendered_asset_bytes)
@@ -240,6 +255,8 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         concept_right_title_raw = untra.get("concept_right_title") or ""
         concept_right_body_raw = untra.get("concept_right_body") or ""
         overlay_css = kv.get("overlay") or "rgba(6,11,25,0.28)"
+        gala_title_raw = (kv.get("gala_title") or "").strip()
+        kv_variant_mode = (kv.get("kv_variant_mode") or "").strip().lower()
 
     ev_code = ev.get("short_code") or "YEP"
     client_name = html.escape(brand_name_raw or "CLIENT")
@@ -262,6 +279,16 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
     kv_bg_uri = _b64_bytes(kv_bg_path, kv_bg_bytes)
     logo_uri = _b64_bytes(logo_path, logo_bytes)
     milestone_logo_uri = _b64_bytes(milestone_logo_path, milestone_logo_bytes)
+    slogan_lockup_uri = _b64_bytes(slogan_lockup_path, slogan_lockup_bytes)
+    gala_lockup_uri = _b64_bytes(gala_lockup_path, gala_lockup_bytes)
+    gala_label = html.escape(gala_title_raw or "GALA DINNER")
+    has_gala_variant = (kv_variant_mode in ("both", "gala_only")) or (
+        kv_variant_mode != "master_only" and (bool(gala_lockup_uri) or bool(gala_title_raw))
+    )
+    show_gala_banner_slide = (kv_variant_mode == "both") or (
+        kv_variant_mode not in ("master_only", "gala_only") and (bool(gala_lockup_uri) or bool(gala_title_raw))
+    )
+    show_gala_on_stage = has_gala_variant
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
     pitch_dir = project_dir / "output" / "pitch"
     ballroom_3d_path = _resolve_asset(project_dir, untra.get("ballroom_3d"))
@@ -313,21 +340,47 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
 
     kv_bg_css = f"background-image:linear-gradient({overlay_css}, {overlay_css}), url('{kv_bg_uri}');background-size:cover;background-position:center;" if kv_bg_uri else f"background:linear-gradient(135deg,{bg_dark},{theme['bg_alt']});"
 
-    def kv_mini_artwork(compact: bool = False) -> str:
+    def kv_mini_artwork(compact: bool = False, include_gala: bool = False) -> str:
         sz_m = "54px" if compact else "112px"
         sz_t = "14px" if compact else "28px"
         sz_k = "10px" if compact else "16px"
+        sz_g = "12px" if compact else "26px"
         emblem_block = (
-            f'<img src="{milestone_logo_uri}" style="max-height:{"110px" if compact else "290px"};max-width:70%;object-fit:contain;filter:drop-shadow(0 10px 28px rgba(0,0,0,0.55));">'
+            f'<img src="{milestone_logo_uri}" style="max-height:{"110px" if compact else "240px"};max-width:70%;object-fit:contain;filter:drop-shadow(0 10px 28px rgba(0,0,0,0.55));">'
             if milestone_logo_uri
-            else f'<div class="kv-emblem" style="font-size:{sz_m}">{milestone}</div><div class="kv-emblem-sub" style="font-size:{sz_k}">{milestone_sub}</div>'
+            else (
+                ""
+                if slogan_lockup_uri
+                else f'<div class="kv-emblem" style="font-size:{sz_m}">{milestone}</div><div class="kv-emblem-sub" style="font-size:{sz_k}">{milestone_sub}</div>'
+            )
         )
+        slogan_block = (
+            f'<img src="{slogan_lockup_uri}" style="max-height:{"84px" if compact else "190px"};max-width:78%;object-fit:contain;filter:drop-shadow(0 10px 26px rgba(0,0,0,0.5));" alt="{tagline}">'
+            if slogan_lockup_uri
+            else f'<div class="kv-slogan" style="font-size:{sz_t}">{tagline}</div>'
+        )
+        gala_block = ""
+        if include_gala:
+            if gala_lockup_uri:
+                gala_block = (
+                    f'<div class="kv-gala-row" data-kv-variant="gala">'
+                    f'<img src="{gala_lockup_uri}" style="max-height:{"46px" if compact else "110px"};max-width:58%;object-fit:contain;filter:drop-shadow(0 8px 24px rgba(255,244,196,0.45));" alt="{gala_label}">'
+                    f"</div>"
+                )
+            else:
+                gala_block = (
+                    f'<div class="kv-gala-row" data-kv-variant="gala">'
+                    f'<div class="kv-gala-pill" style="font-size:{sz_g}">'
+                    f'<span>✦</span><span>{gala_label}</span><span>✦</span>'
+                    f"</div></div>"
+                )
         return (
-            f'<div class="kv-art" style="{kv_bg_css}">'
+            f'<div class="kv-art" data-kv-variant="{"gala" if include_gala else "master"}" style="{kv_bg_css}">'
             f'  <div class="kv-top" style="font-size:{sz_k}"><strong>{client_name}</strong> <span>|</span> {kicker}</div>'
             f'  <div class="kv-mid">'
             f'    {emblem_block}'
-            f'    <div class="kv-slogan" style="font-size:{sz_t}">{tagline}</div>'
+            f'    {slogan_block}'
+            f'    {gala_block}'
             f'  </div>'
             f'</div>'
         )
@@ -364,11 +417,11 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
           <div class="bot-bar"></div>
         </section>""",
 
-        # SLIDE 2: KEY VISUAL
+        # SLIDE 2: MASTER KEY VISUAL TỔNG THỂ (KV + CỤM SLOGAN CHƯƠNG TRÌNH)
         f"""<section class="slide slide-light" id="s2">
           <div class="top-bar">{client_name} PRESENTS</div>
-          <div class="s2-frame">{kv_mini_artwork(compact=False)}</div>
-          <div class="pill-tag">KEY VISUAL</div>
+          <div class="s2-frame">{kv_mini_artwork(compact=False, include_gala=(kv_variant_mode == "gala_only"))}</div>
+          <div class="pill-tag">{"KEY VISUAL — GALA DINNER" if kv_variant_mode == "gala_only" else "MASTER KEY VISUAL"}</div>
           <div class="bot-bar"></div>
         </section>""",
 
@@ -382,7 +435,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 <div class="stage-vdim">{_dim_v("4.000 mm", "250px")}</div>
                 <div class="stage-rig">
                   <div class="wing wing-l"><i></i><i></i><i></i></div>
-                  <div class="led-screen">{kv_mini_artwork(compact=True)}</div>
+                  <div class="led-screen">{kv_mini_artwork(compact=True, include_gala=show_gala_on_stage)}</div>
                   <div class="wing wing-r"><i></i><i></i><i></i></div>
                 </div>
               </div>
@@ -394,7 +447,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
             <div class="stage-block iso">
               <div class="stage-rig iso-rig">
                 <div class="wing wing-l"><i></i><i></i><i></i></div>
-                <div class="led-screen">{kv_mini_artwork(compact=True)}</div>
+                <div class="led-screen">{kv_mini_artwork(compact=True, include_gala=show_gala_on_stage)}</div>
                 <div class="wing wing-r"><i></i><i></i><i></i></div>
               </div>
               <div class="stage-deck iso-deck">
@@ -461,7 +514,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 {_dim_v("3.000 mm", "430px")}
                 <div class="pb-unit">
                   <div class="pb-wall">
-                    {kv_mini_artwork(compact=True)}
+                    {kv_mini_artwork(compact=True, include_gala=show_gala_on_stage)}
                     <div class="letters-3d">{client_name}</div>
                   </div>
                   <div class="pb-platform"></div>
@@ -473,7 +526,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
             <div class="pb-col">
               <div class="pb-unit pb-iso">
                 <div class="pb-wall">
-                  {kv_mini_artwork(compact=True)}
+                  {kv_mini_artwork(compact=True, include_gala=show_gala_on_stage)}
                   <div class="letters-3d">{client_name}</div>
                 </div>
                 <div class="pb-platform"></div>
@@ -618,6 +671,8 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
       .kv-emblem{{font-family:'Montserrat',sans-serif;font-weight:900;line-height:0.95;color:#FFFFFF;text-shadow:0 10px 34px rgba(0,0,0,0.65), 0 0 28px {primary};}}
       .kv-emblem-sub{{font-weight:800;letter-spacing:0.24em;color:{accent};text-transform:uppercase;}}
       .kv-slogan{{font-family:'Montserrat',sans-serif;font-weight:900;letter-spacing:0.08em;color:#FFFFFF;margin-top:6px;text-shadow:0 4px 20px rgba(0,0,0,0.75);}}
+      .kv-gala-row{{margin-top:8px;display:flex;justify-content:center;align-items:center;width:100%;}}
+      .kv-gala-pill{{display:inline-flex;align-items:center;gap:0.45em;padding:0.22em 0.95em;border-radius:999px;font-family:'Montserrat',sans-serif;font-weight:900;letter-spacing:0.22em;text-transform:uppercase;background:linear-gradient(135deg,#FFFDF2 0%,#FCE79E 52%,#FFF6D4 100%);color:#3D2806;border:1.5px solid rgba(255,255,255,0.92);box-shadow:0 8px 26px rgba(246,226,127,0.45);}}
       /* Dimension lines */
       .dim-h{{display:flex;align-items:center;gap:8px;margin:0 auto;color:#FFFFFF;font-size:16px;font-weight:700;}}
       .dim-line{{flex:1;height:2px;background:rgba(255,255,255,0.88);}}
@@ -716,11 +771,22 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
       .env-flap{{position:absolute;top:0;left:0;right:0;height:55%;background:rgba(255,255,255,0.12);clip-path:polygon(0 0, 100% 0, 50% 100%);border-bottom:2px solid rgba(255,255,255,0.25);}}
     </style></head><body>"""
 
+    gala_banner_slide_html = f"""<section class="slide slide-light" id="s2g">
+          <div class="top-bar">{client_name} PRESENTS · {gala_label}</div>
+          <div class="s2-frame">{kv_mini_artwork(compact=False, include_gala=True)}</div>
+          <div class="pill-tag">KEY VISUAL — BANNER {gala_label}</div>
+          <div class="bot-bar"></div>
+        </section>"""
+
     ver_num = version or cycle_version
     fp_short = rendered_gate1_fp[:12]
     if gate1_only:
-        slides_to_render = slides_html[:2]
-        slide_names = ["01-concept", "02-key-visual"]
+        if show_gala_banner_slide:
+            slides_to_render = [slides_html[0], slides_html[1], gala_banner_slide_html]
+            slide_names = ["01-concept", "02-master-kv", "03-gala-banner-kv"]
+        else:
+            slides_to_render = slides_html[:2]
+            slide_names = ["01-concept", "02-key-visual"]
         out_dir = project_dir / "output" / "gate1-kv" / f"v{ver_num}-{fp_short}"
         pdf_name = f"{ev_code}-gate1-kv-v{ver_num}-{fp_short}.pdf"
         overview_name = f"gate1-kv-v{ver_num}-{fp_short}-overview.png"
@@ -760,18 +826,31 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
 
         work_dir = out_dir.parent / f".gate1-staging-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     else:
-        slides_to_render = slides_html
-        slide_names = [
-            "01-concept", "02-key-visual", "03-san-khau-spec", "04-phoi-canh-gala",
-            "05-layout-ban-tiec", "06-photobooth-spec", "07-phoi-canh-foyer",
-            "08-standee-3-mau", "09-bo-an-pham-nhan-dien",
-        ]
+        if show_gala_banner_slide:
+            slides_to_render = [slides_html[0], slides_html[1], gala_banner_slide_html, *slides_html[2:]]
+            slide_names = [
+                "01-concept", "02-master-kv", "03-gala-banner-kv", "04-san-khau-spec", "05-phoi-canh-gala",
+                "06-layout-ban-tiec", "07-photobooth-spec", "08-phoi-canh-foyer",
+                "09-standee-3-mau", "10-bo-an-pham-nhan-dien",
+            ]
+        else:
+            slides_to_render = slides_html
+            slide_names = [
+                "01-concept", "02-key-visual", "03-san-khau-spec", "04-phoi-canh-gala",
+                "05-layout-ban-tiec", "06-photobooth-spec", "07-phoi-canh-foyer",
+                "08-standee-3-mau", "09-bo-an-pham-nhan-dien",
+            ]
         out_dir = project_dir / "output" / "untra-proposal"
         pdf_name = f"{ev_code}-untra-proposal-9slides.pdf"
         overview_name = "untra-9slides-overview.png"
         work_dir = out_dir.parent / f".untra-proposal-staging-{os.getpid()}-{uuid.uuid4().hex[:8]}"
 
-    doc = doc_head + "".join(slides_to_render) + "</body></html>"
+    # Đánh số id="s1"..id="sN" tuần tự để locator Playwright khớp cả chế độ 2/9 slide lẫn 3/10 slide (có Banner Gala)
+    normalized_slides = [
+        re.sub(r'id="s[^"]+"', f'id="s{idx}"', sl, count=1)
+        for idx, sl in enumerate(slides_to_render, 1)
+    ]
+    doc = doc_head + "".join(normalized_slides) + "</body></html>"
     png_dir = work_dir / "slides-png"
     png_dir.mkdir(parents=True, exist_ok=True)
     html_path = work_dir / "proposal.html"

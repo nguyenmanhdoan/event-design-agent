@@ -35,6 +35,11 @@ Mỗi dự án sự kiện lưu toàn bộ cấu hình trong `<project_dir>/even
   "master_kv": {
     "background_image": "assets/kv-bg.jpg",
     "lockup_image": "",
+    "slogan_lockup_image": "assets/kv-slogan-lockup.png",
+    "gala_lockup_image": "assets/kv-gala-lockup.png",
+    "gala_title": "GALA DINNER",
+    "kv_variant_mode": "both",
+    "gala_presets": ["led_main_8x4", "led_wide_12x4", "backdrop_6x3", "backdrop_4x2_5", "holding_slide_16x9"],
     "overlay": "rgba(6, 22, 14, 0.25)"
   },
   "sponsors": [

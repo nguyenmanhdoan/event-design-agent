@@ -36,9 +36,9 @@ Trước khi viết một chữ Concept nào, thu thập đủ 4 nhóm dữ ki�
 * **Mood & Tone:** Chốt đúng **3 từ khóa cảm xúc** (VD: *Trang trọng · Bền vững · Công nghệ*) kèm bảng ảnh tham chiếu rõ ghi chú *"Hình ảnh chỉ mang tính chất minh họa"*.
 
 ### Phần 03 — Thiết kế Không gian Theo Hành trình Khách mời (Guest Journey)
-* **Key Visual (Đề xuất 2 Option độc lập khi pitching mới):**
-  * **Option 1** & **Option 2** phải khác nhau rõ về hình tượng ẩn dụ (VD: *Option 1: Thành phố tương lai + Luồng năng lượng hội tụ* vs. *Option 2: Đoàn tàu tương lai + Thành phố bền vững*).
-  * Mỗi Option BẮT BUỘC đi kèm **1 slide Định hướng hình ảnh (Visual Rationale)** giải thích từng biểu tượng đại diện cho điều gì của doanh nghiệp.
+* **Key Visual (Đề xuất 2 Option độc lập kèm 2 Option Slogan & 2 Biến thể ghép khi pitching mới):**
+  * **Option 1** & **Option 2** phải khác nhau rõ về hình tượng ẩn dụ (VD: *Option 1: Thành phố tương lai + Luồng năng lượng hội tụ* vs. *Option 2: Đoàn tàu tương lai + Thành phố bền vững*), mỗi Option đi kèm **1 Option Slogan chương trình** riêng và **cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** khớp chất liệu.
+  * Mỗi Option BẮT BUỘC đi kèm **1 slide Định hướng hình ảnh (Visual Rationale)** giải thích từng biểu tượng và phân tách rõ **2 biến thể tùy biến**: (1) **Master KV tổng thể** (*Key Visual + Cụm Slogan chương trình*) và (2) **KV Banner Gala Dinner** (*Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"`*).
 * **Chuỗi không gian kể chuyện từ ngoài vào trong (Mọi chi tiết phải có lý do kể chuyện):**
   1. **3D Top View (Mặt bằng tổng thể 3D):** Thấy rõ luồng di chuyển khách mời.
   2. **Không gian Foyer dẫn lối:** Đường ánh sáng / đường cong dẫn khách theo mạch câu chuyện.

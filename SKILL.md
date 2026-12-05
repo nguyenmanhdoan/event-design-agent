@@ -45,17 +45,19 @@ Bốn nhóm dữ kiện bắt buộc phải khóa trong `research-brief.md`:
 
 ## GIAI ĐOẠN 1: CHỐT STORYLINE (GATE 0) & DUYỆT PROMPT KV 2 OPTION (GATE 0.1)
 
-### Gate 0 — Chốt Big Idea & Câu chuyện 3 Chương
-* **Chiết tự Big Idea:** Mổ xẻ từng từ khóa chủ đề gắn trực tiếp với DNA doanh nghiệp (cấm khẩu hiệu sáo rỗng).
+### Gate 0 — Chốt Big Idea, 2 Option Slogan & Câu chuyện 3 Chương
+* **Chiết tự Big Idea & 2 Option Slogan chương trình:** Mổ xẻ từng từ khóa chủ đề gắn trực tiếp với DNA doanh nghiệp (cấm khẩu hiệu sáo rỗng) và đề xuất **2 Option Slogan chương trình** tương ứng với 2 hướng Master Key Visual khác biệt.
 * **Câu chuyện 3 Chương xuyên suốt (3-Act Arc):** Chương 1 (Khởi nguồn / Sức mạnh Hội tụ) -> Chương 2 (Di sản / Tri ân & Vinh danh) -> Chương 3 (Bứt phá / Key Moment Tương lai).
-* **Mood & Tone:** Chốt 3 từ khóa định vị cảm xúc và bảng màu hex khóa cứng.
-* **DỪNG TẠI GATE 0:** Chờ người dùng chốt Big Idea & Storyline 3 Chương.
+* **Mood & Tone + Định hướng cụm `"GALA DINNER"`:** Chốt 3 từ khóa cảm xúc, bảng màu hex khóa cứng và phong cách cách điệu **sang trọng, tươi sáng** cho cụm chữ `"GALA DINNER"` (có thể bật/tắt hoặc đổi tên nhãn tùy chương trình).
+* **DỪNG TẠI GATE 0:** Chờ người dùng chốt Big Idea, 2 Option Slogan & Storyline 3 Chương.
 
-### Gate 0.1 — Tạo & Duyệt Ít Nhất 2 Prompt Option Key Visual Chi Tiết (Bắt buộc trước khi sinh ảnh)
-Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 1) và soạn:
-* **Ít nhất 2 Prompt chi tiết 7 lớp** cho **Option 1** và **Option 2** (2 hình tượng ẩn dụ khác biệt rõ rệt, đủ 7 lớp: *Core Metaphor · 16:9 Spatial Depth · High-Craft 3D Materials · Cinematic Lighting/Camera · Brand Hex Palette Lock · Clean Negative Space · Negative Constraints*), kèm **Visual Rationale tiếng Việt** giải nghĩa từng biểu tượng.
+### Gate 0.1 — Tạo & Duyệt Bộ Prompt 2 Option KV + 2 Option Slogan + Cụm `"GALA DINNER"` (Bắt buộc trước khi sinh ảnh)
+Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 1) và soạn đầy đủ cho **Option 1** và **Option 2**:
+* **2 Prompt Key Visual 3D nền (7 lớp):** Hai hình tượng ẩn dụ khác biệt rõ rệt, đủ 7 lớp (*Core Metaphor · 16:9 Spatial Depth · High-Craft 3D Materials · Cinematic Lighting/Camera · Brand Hex Palette Lock · Clean Negative Space · Negative Constraints*), kèm **Visual Rationale tiếng Việt**.
+* **2 Prompt Cụm Slogan chương trình cách điệu 3D:** Tương ứng với 2 Option Slogan đã chốt ở Gate 0 (có thể gọi nhanh `eda.cmd kv slogan-prompt <dir> --option 1|2 --slogan "..."`), tách nền sạch để ghép lên KV.
+* **Prompt Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng:** Chữ 3D ánh vàng champagne / ngọc trai sáng sang trọng đồng bộ màu nhấn thương hiệu (`eda.cmd kv gala-prompt <dir> --text "GALA DINNER"`), chỉ bật cho các hạng mục đêm tiệc Gala Dinner (tùy biến tắt khi chương trình không có Gala).
 * **Prompt riêng cho Logo Mốc Năm 3D** (nếu là sự kiện kỷ niệm 5, 10, 15, 20, 25 năm...).
-* **DỪNG TẠI GATE 0.1:** Trình nguyên văn các prompt để người dùng duyệt hoặc hiệu chỉnh chi tiết trước khi bấm sinh ảnh Demo ở Gate 1.
+* **DỪNG TẠI GATE 0.1:** Trình nguyên văn toàn bộ prompt để người dùng duyệt hoặc hiệu chỉnh chi tiết trước khi bấm sinh ảnh Demo ở Gate 1.
 
 ---
 
@@ -69,12 +71,15 @@ Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./ref
    ```
    Cập nhật `event.json` (hoặc `eda.cmd brief-import "<thư-mục-dự-án>" --file brief.md`): thông tin sự kiện, mốc năm chính xác, ảnh sảnh thật (`--venue-photo` nếu có), thông số bàn tiệc và **diễn giải Concept 2 cột**.
 
-2. **Sinh ảnh Demo theo đúng 2 Prompt đã chốt ở Gate 0.1 (+ Logo Mốc Năm 3D) và nạp vào dự án:**
+2. **Sinh ảnh Demo theo đúng bộ Prompt đã chốt ở Gate 0.1 (2 Option KV + 2 Option Cụm Slogan + Cụm `"GALA DINNER"` + Logo Mốc Năm nếu có) và nạp 2 biến thể ghép chuẩn vào dự án:**
+   * **Biến thể 1 — Master Key Visual tổng thể:** Chỉ kết hợp **Key Visual + Cụm Slogan chương trình** (dùng cho nhận diện tổng thể, Teambuilding, thư mời chung, POSM chung).
+   * **Biến thể 2 — Key Visual Banner Gala Dinner:** Kết hợp **Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** (dùng cho Màn LED sân khấu Gala, Backdrop Gala, Photobooth đêm tiệc).
+   * Tùy biến linh hoạt qua `--mode both` (xuất đủ cả 2 biến thể), `--mode master_only` (chỉ tổng thể, ẩn cụm Gala) hoặc `--mode gala_only`, và đổi nhãn cụm Gala bằng `--gala-title`:
    ```powershell
-   eda.cmd kv set "<thư-mục-dự-án>" --bg "<ảnh-KV-đã-chọn>" [--milestone-logo "<ảnh-logo-năm>"] [--venue-photo "<ảnh-sảnh-thật>"]
+   eda.cmd kv set "<thư-mục-dự-án>" --bg "<ảnh-KV>" --slogan-lockup "<ảnh-cụm-slogan>" --gala-lockup "<ảnh-cụm-gala-dinner>" --gala-title "GALA DINNER" --mode both [--milestone-logo "<ảnh-logo-năm>"] [--venue-photo "<ảnh-sảnh-thật>"]
    ```
 
-3. **Xuất gói trình duyệt Gate 1 (Slide 01 Concept + Slide 02 Key Visual) và DỪNG CHỜ DUYỆT:**
+3. **Xuất gói trình duyệt Gate 1 (Slide 01 Concept + Slide 02 Master KV + Slide 03 Banner Gala Dinner khi bật `--mode both`) và DỪNG CHỜ DUYỆT:**
    ```powershell
    eda.cmd gate1 "<thư-mục-dự-án>"
    ```
@@ -111,7 +116,7 @@ Khóa chặt **Visual Anchor** của Master KV đã duyệt. **Tuyệt đối kh
    ```powershell
    eda.cmd untra-deck "<thư-mục-dự-án>"                                 # Bộ 9 slide kỹ thuật chuẩn Untra Group
    eda.cmd pptx "<thư-mục-dự-án>"                                       # PPTX 16:9 chỉnh sửa được gồm 3 slide tóm tắt
-   eda.cmd adapt "<thư-mục-dự-án>" --cmyk                               # File in Pre-press CMYK + bleed/crop marks
+   eda.cmd adapt "<thư-mục-dự-án>" --cmyk [--kv-variant auto|master|gala] # File in Pre-press CMYK (tự chọn Master KV hoặc Banner Gala theo khổ)
    eda.cmd resize "<thư-mục-dự-án>" --presets story_9x16,facebook_cover,youtube_thumbnail,zalo_cover
    eda.cmd video-pack "<thư-mục-dự-án>" [--scenes scenes.csv]           # PNG trong suốt theo Scene ID
    eda.cmd vdp "<thư-mục-dự-án>" --preset badge_btc_60x90 --data data/guests.csv

@@ -8,10 +8,17 @@ Tài liệu bắt buộc dùng cho **Gate 0.1 (Duyệt Prompt KV)**, **Giai đo�
 
 Tuyệt đối **CẤM** viết prompt ngắn 1–2 dòng chung chung rồi sinh ảnh ngay. Sau khi người dùng duyệt **Gate 0 (Big Idea + Câu chuyện 3 Chương)**, bắt buộc soạn và trình duyệt **ít nhất 2 Prompt Option Key Visual độc lập** (cộng 1 Prompt **Logo Mốc Năm 3D** nếu là sự kiện kỷ niệm).
 
-### 1.1. Bắt buộc 2 Option phải khác nhau hoàn toàn về hình tượng ẩn dụ
-* **Option 1:** Một ẩn dụ thị giác riêng gắn DNA doanh nghiệp (VD: kiến trúc tương lai + luồng năng lượng hội tụ).
-* **Option 2:** Một ẩn dụ thị giác khác biệt hoàn toàn (VD: đoàn tàu / cánh buồm / tinh thể ánh sáng chuyển động về phía chân trời).
-* Mỗi Option đi kèm **Visual Rationale (3–4 dòng tiếng Việt)** giải thích mỗi chi tiết trong ảnh đại diện cho điều gì của khách hàng.
+### 1.1. Bắt buộc 2 Option đồng bộ đủ 3 lớp: Master KV + Cụm Slogan + Cụm `"GALA DINNER"`
+* **Option 1:** Một ẩn dụ thị giác riêng gắn DNA doanh nghiệp (VD: kiến trúc tương lai + luồng năng lượng hội tụ) đi kèm **Slogan Option 1 cách điệu 3D** và **Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** khớp chất liệu.
+* **Option 2:** Một ẩn dụ thị giác khác biệt hoàn toàn (VD: đoàn tàu / cánh buồm / tinh thể ánh sáng chuyển động về phía chân trời) đi kèm **Slogan Option 2 cách điệu 3D** và **Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** đồng bộ sắc độ.
+* Mỗi Option đi kèm **Visual Rationale (3–4 dòng tiếng Việt)** giải thích từng biểu tượng và cách ghép **2 biến thể tùy biến**:
+  1. **Master Key Visual tổng thể:** Chỉ ghép **Key Visual + Cụm Slogan chương trình** (dùng cho tổng thể chương trình, Teambuilding, POSM chung, ấn phẩm truyền thông).
+  2. **Key Visual Banner Gala Dinner:** Ghép **Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** (dùng cho Màn LED Sân khấu Gala, Backdrop Gala, Photobooth Gala).
+
+### 1.3. Chuẩn Prompt Cụm Slogan 3D & Cụm `"GALA DINNER"` Sang Trọng, Tươi Sáng
+* **Cụm Slogan chương trình (Option 1 & Option 2):** Dùng `eda.cmd kv slogan-prompt <dir> --option 1|2 --slogan "<câu slogan>"` để giữ đúng dấu tiếng Việt sắc nét, chất liệu 3D ánh kim/kính nổi đồng bộ với Option KV tương ứng, tách nền sạch không lẫn chữ phụ.
+* **Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng:** Dùng `eda.cmd kv gala-prompt <dir> --text "GALA DINNER"` (có thể tùy biến nhãn như `"GALA DINNER 2026"`, `"ĐÊM TIỆC TRI ÂN"`). Yêu cầu phong cách chữ serif hiện đại/calligraphy ánh vàng champagne và trắng ngọc trai tươi sáng, có tia sáng lấp lánh tinh tế và ánh phản chiếu màu nhấn thương hiệu — **tuyệt đối không nặng nề, tối xỉn hay neon rẻ tiền**.
+* **Tùy biến theo loại sự kiện:** Dùng `--mode both` khi chương trình có cả tổng thể/Teambuilding lẫn đêm Gala Dinner; dùng `--mode master_only` khi chỉ có hội nghị/lễ kỷ niệm không có Gala; hoặc ép riêng từng ấn phẩm bằng `eda.cmd adapt <dir> --kv-variant master|gala|auto`.
 
 ### 1.2. Cấu trúc 7 lớp bắt buộc trong mỗi Prompt (Art-Directed Prompt Spec)
 Mỗi prompt tiếng Anh dùng để sinh ảnh phải ghi đủ 7 lớp chi tiết sau:
@@ -23,7 +30,7 @@ Mỗi prompt tiếng Anh dùng để sinh ảnh phải ghi đủ 7 lớp chi ti�
 6. **Clean Negative Space:** Chỉ định rõ vùng thoáng (trung tâm hoặc 1/3 trái/phải) để đặt **Logo khách hàng, Tên chủ đề và Logo Mốc Năm** sắc nét không bị rối nền.
 7. **Negative Constraints:** Bắt buộc kết thúc bằng lệnh cấm: `No text, no typography, no letters, no numbers (except milestone logo prompt), no watermarks, no flat clipart, no cheap neon gradients, no cluttered borders.`
 
-**DỪNG TẠI GATE 0.1:** Trình bày nguyên văn ít nhất 2 Prompt Option KV (+ Prompt Logo Mốc Năm) kèm Visual Rationale để người dùng **duyệt hoặc chỉnh sửa câu chữ prompt** -> sau khi duyệt mới chạy sinh ảnh **Gate 1**.
+**DỪNG TẠI GATE 0.1:** Trình bày nguyên văn bộ Prompt 2 Option (**2 Prompt KV nền 7 lớp + 2 Prompt Cụm Slogan 3D + Prompt Cụm `"GALA DINNER"` sang trọng, tươi sáng** + Prompt Logo Mốc Năm nếu có) kèm Visual Rationale để người dùng **duyệt hoặc chỉnh sửa câu chữ prompt** -> sau khi duyệt mới chạy sinh ảnh **Gate 1**.
 
 ## 2. Giai đoạn 3 — Quy trình Tuần tự Không gian (Prompt -> Duyệt -> Render -> Duyệt)
 

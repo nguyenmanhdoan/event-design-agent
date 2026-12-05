@@ -216,27 +216,96 @@ def _bg_layer_html(event: dict, project_dir: Path, theme: dict) -> str:
     )
 
 
-def _kv_lockup_html(event: dict, project_dir: Path, title_px: float, sub_px: float, align: str = "left") -> str:
+DEFAULT_GALA_BANNER_PRESETS = {
+    "led_main_8x4",
+    "led_wide_12x4",
+    "backdrop_6x3",
+    "backdrop_4x2_5",
+    "holding_slide_16x9",
+}
+
+
+def should_include_gala_lockup(event: dict, preset_key: str, kv_variant: str = "auto") -> bool:
+    """Decide whether to render Master KV (KV + Slogan) or Gala Banner KV (KV + Slogan + Gala Dinner)."""
+    v = (kv_variant or "auto").strip().lower()
+    if v == "master":
+        return False
+    if v == "gala":
+        return True
     kv = event.get("master_kv") or {}
+    mode = (kv.get("kv_variant_mode") or "").strip().lower()
+    if mode == "master_only":
+        return False
+    if mode == "gala_only":
+        return True
+    has_gala_cfg = (mode == "both") or bool(kv.get("gala_lockup_image")) or bool((kv.get("gala_title") or "").strip())
+    if not has_gala_cfg:
+        return False
+    custom_presets = kv.get("gala_presets")
+    gala_set = set(custom_presets) if isinstance(custom_presets, list) and custom_presets else DEFAULT_GALA_BANNER_PRESETS
+    return preset_key in gala_set
+
+
+def _gala_emblem_html(event: dict, project_dir: Path, title_px: float, align: str = "left") -> str:
+    kv = event.get("master_kv") or {}
+    gala_uri = file_to_data_uri(kv.get("gala_lockup_image"), project_dir)
+    gala_label = html.escape((kv.get("gala_title") or "GALA DINNER").strip() or "GALA DINNER")
+    if gala_uri:
+        return (
+            f'<div class="kv-gala-wrap align-{align}" data-kv-variant="gala">'
+            f'<img class="kv-gala-img" src="{gala_uri}" style="max-width:78%;max-height:{max(44, title_px * 1.15):.0f}px;object-fit:contain;" alt="{gala_label}">'
+            f"</div>"
+        )
+    return (
+        f'<div class="kv-gala-wrap align-{align}" data-kv-variant="gala">'
+        f'<div class="kv-gala-emblem" style="font-size:{max(18, title_px * 0.46):.0f}px">'
+        f'<span class="kv-gala-spark">✦</span><span>{gala_label}</span><span class="kv-gala-spark">✦</span>'
+        f"</div></div>"
+    )
+
+
+def _kv_lockup_html(
+    event: dict,
+    project_dir: Path,
+    title_px: float,
+    sub_px: float,
+    align: str = "left",
+    include_gala: bool = False,
+) -> str:
+    kv = event.get("master_kv") or {}
+    slogan_uri = file_to_data_uri(kv.get("slogan_lockup_image"), project_dir)
     lockup_uri = file_to_data_uri(kv.get("lockup_image"), project_dir)
     ev = event.get("event") or {}
     kicker = html.escape(ev.get("kicker") or "")
     title = html.escape(ev.get("name") or "TÊN SỰ KIỆN")
     tagline = html.escape(ev.get("tagline") or "")
+    gala_block = _gala_emblem_html(event, project_dir, title_px, align=align) if include_gala else ""
+
+    if slogan_uri:
+        kicker_html = f'<div class="kv-kicker" style="font-size:{max(12, sub_px * 0.72):.0f}px">{kicker}</div>' if kicker else ""
+        return (
+            f'<div class="kv-lockup align-{align}" data-qa="title" data-locked="1" data-kv-variant="{"gala" if include_gala else "master"}">'
+            f'{kicker_html}'
+            f'<img class="kv-slogan-img" src="{slogan_uri}" style="max-width:100%;max-height:{title_px * 2.8:.0f}px;object-fit:contain" alt="{tagline or title}">'
+            f'{gala_block}'
+            f"</div>"
+        )
     if lockup_uri:
         return (
-            f'<div class="kv-lockup align-{align}" data-qa="title" data-locked="1">'
+            f'<div class="kv-lockup align-{align}" data-qa="title" data-locked="1" data-kv-variant="{"gala" if include_gala else "master"}">'
             f'<img src="{lockup_uri}" style="max-width:100%;max-height:{title_px * 3.2:.0f}px;object-fit:contain">'
             + (f'<p class="kv-tagline" style="font-size:{sub_px:.0f}px">{tagline}</p>' if tagline else "")
+            + gala_block
             + "</div>"
         )
     kicker_html = f'<div class="kv-kicker" style="font-size:{max(12, sub_px * 0.72):.0f}px">{kicker}</div>' if kicker else ""
     tagline_html = f'<p class="kv-tagline" style="font-size:{sub_px:.0f}px">{tagline}</p>' if tagline else ""
     return (
-        f'<div class="kv-lockup align-{align}">'
+        f'<div class="kv-lockup align-{align}" data-kv-variant="{"gala" if include_gala else "master"}">'
         f'{kicker_html}'
         f'<h1 class="kv-title fit" data-qa="title" data-locked="1" style="font-size:{title_px:.0f}px">{title}</h1>'
         f'{tagline_html}'
+        f'{gala_block}'
         f'</div>'
     )
 
@@ -302,6 +371,28 @@ html, body {{
 .kv-tagline {{
   margin-top: 0.65em; line-height: 1.4; color: {theme["muted"]}; font-weight: 500;
 }}
+.kv-slogan-img {{
+  display: block; filter: drop-shadow(0 10px 26px rgba(0,0,0,0.42));
+}}
+.kv-gala-wrap {{
+  margin-top: 0.75em; display: flex; width: 100%;
+}}
+.kv-gala-img {{
+  display: block; filter: drop-shadow(0 8px 22px rgba(255,245,200,0.35));
+}}
+.kv-gala-emblem {{
+  display: inline-flex; align-items: center; gap: 0.55em;
+  padding: 0.28em 1.05em; border-radius: 999px;
+  font-family: '{theme["font_heading"]}', sans-serif;
+  font-weight: 900; letter-spacing: 0.22em; text-transform: uppercase;
+  background: linear-gradient(135deg, rgba(255,252,240,0.96) 0%, rgba(252,231,158,0.96) 52%, rgba(255,248,220,0.98) 100%);
+  color: #3D2806;
+  border: 1.5px solid rgba(255,255,255,0.88);
+  box-shadow: 0 10px 30px rgba(246,226,127,0.38), inset 0 1px 0 rgba(255,255,255,0.95);
+}}
+.kv-gala-spark {{
+  color: {theme["primary"]}; font-size: 0.78em;
+}}
 .align-center {{ text-align: center; align-items: center; justify-content: center; }}
 .align-left {{ text-align: left; align-items: flex-start; justify-content: flex-start; }}
 .meta-row {{
@@ -354,6 +445,7 @@ def compose_item_html(
     preset: dict,
     project_dir: Path,
     item_override: dict | None = None,
+    kv_variant: str = "auto",
 ) -> str:
     """Compose an adaptive HTML document for a single event preset."""
     theme = resolve_theme(event)
@@ -365,6 +457,7 @@ def compose_item_html(
     ev = event.get("event") or {}
     min_dim = min(w, h)
     ov = item_override or {}
+    include_gala = should_include_gala_lockup(event, preset_key, kv_variant=kv_variant)
 
     bg_html = _bg_layer_html(event, project_dir, theme)
     qr_url = ev.get("registration_url") or ev.get("website") or ""
@@ -380,7 +473,7 @@ def compose_item_html(
             {_meta_pills_html(event, max(16, min_dim * 0.024), 'left')}
           </div>
           <div style="max-width:78%;margin:auto 0;">
-            {_kv_lockup_html(event, project_dir, min_dim * 0.095, min_dim * 0.032, 'left')}
+            {_kv_lockup_html(event, project_dir, min_dim * 0.095, min_dim * 0.032, 'left', include_gala=include_gala)}
           </div>
           {_render_sponsors(event, project_dir, compact=False)}
         </div>
@@ -401,7 +494,7 @@ def compose_item_html(
         <div class="safe-stage" style="padding:{pad_t}px {pad_r}px {pad_b + extra_bottom}px {pad_l}px;gap:{round(h*0.025)}px;">
           <div style="display:flex;justify-content:center;">{_render_logo(event, project_dir, w * 0.14)}</div>
           <div style="display:flex;flex-direction:column;align-items:center;gap:{round(h*0.02)}px;margin-top:{round(h*0.03)}px;">
-            {_kv_lockup_html(event, project_dir, w * 0.115, w * 0.038, 'center')}
+            {_kv_lockup_html(event, project_dir, w * 0.115, w * 0.038, 'center', include_gala=include_gala)}
             <div class="accent-bar"></div>
             {_meta_pills_html(event, max(15, w * 0.028), 'center')}
           </div>
@@ -445,7 +538,7 @@ def compose_item_html(
               {_render_logo(event, project_dir, h * 0.10)}
               <span style="font-size:{h*0.044:.0f}px;font-weight:800;color:{theme["accent"]};letter-spacing:0.1em;white-space:nowrap;">{vtitle}</span>
             </div>
-            {_kv_lockup_html(event, project_dir, h * 0.112, h * 0.044, 'left')}
+            {_kv_lockup_html(event, project_dir, h * 0.112, h * 0.044, 'left', include_gala=include_gala)}
             {_meta_pills_html(event, max(11, h * 0.036), 'left')}
           </div>
           <div style="width:29%;padding-left:{round(w*0.03)}px;border-left:2px dashed {theme["border"]};display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;">
@@ -538,7 +631,7 @@ def compose_item_html(
             <span style="font-size:{max(12, w*0.020):.0f}px;font-weight:700;color:{theme["accent"]};letter-spacing:0.12em;text-transform:uppercase;">{html.escape(ev.get("short_code",""))}</span>
           </div>
           <div style="margin:auto 0;display:flex;flex-direction:column;gap:{round(h*0.024)}px;">
-            {_kv_lockup_html(event, project_dir, w * 0.088, w * 0.032, 'left')}
+            {_kv_lockup_html(event, project_dir, w * 0.088, w * 0.032, 'left', include_gala=include_gala)}
             <div class="accent-bar"></div>
             {_meta_pills_html(event, max(14, w * 0.024), 'left')}
           </div>
@@ -564,7 +657,7 @@ def compose_item_html(
           </div>
           <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:24px;margin:auto 0;">
             <div style="flex:1;display:flex;flex-direction:column;gap:{round(min_dim*0.028)}px;">
-              {_kv_lockup_html(event, project_dir, min_dim * 0.095, min_dim * 0.032, 'left')}
+              {_kv_lockup_html(event, project_dir, min_dim * 0.095, min_dim * 0.032, 'left', include_gala=include_gala)}
               <div class="accent-bar"></div>
               {_meta_pills_html(event, max(14, min_dim * 0.024), 'left')}
             </div>

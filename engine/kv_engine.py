@@ -26,6 +26,8 @@ _SNAPSHOT_ASSET_KEYS = (
     "brand_logo",
     "milestone_logo_image",
     "lockup_image",
+    "slogan_lockup_image",
+    "gala_lockup_image",
     "venue_photo",
 )
 
@@ -235,6 +237,54 @@ def build_anniversary_logo_prompt(event: dict) -> dict:
     return {"milestone": milestone, "prompt": prompt}
 
 
+def build_slogan_lockup_prompt(
+    event: dict,
+    option_label: str = "Option 1",
+    slogan_override: str | None = None,
+    style_override: str | None = None,
+) -> dict:
+    """Build Art Direction prompt for a stylized 3D Program Slogan lockup matching each KV Option."""
+    style_key = style_override or event.get("theme") or "yep_gala_milestone"
+    bp = STYLE_BLUEPRINTS.get(style_key, STYLE_BLUEPRINTS["yep_gala_milestone"])
+    theme = composer.resolve_theme(event)
+    ev = event.get("event") or {}
+    slogan = (slogan_override or ev.get("tagline") or "VỮNG BƯỚC VƯƠN XA").strip()
+    prompt = (
+        f"Design a bespoke high-craft 3D event title typography lockup ({option_label}) reading '{slogan}' "
+        f"with exact Vietnamese diacritics preserved sharply and legibly. "
+        f"Art direction ({bp['label']}): sculptural 3D bevel lettering in luminous satin champagne gold, "
+        f"clean pearl-white specular highlights, and dynamic brand accent strokes in {theme['primary']} and {theme['accent']}, "
+        f"radiating a bright, prestigious, celebratory corporate atmosphere ({bp['mood']}). "
+        f"Composition: Balanced horizontal typographic lockup centered on a pure clean solid dark backdrop ({theme['bg']}) "
+        f"or clean isolated background with crisp edges ready for compositing onto the Master Key Visual. "
+        f"CRITICAL: Render ONLY the exact words '{slogan}', ZERO extra subtext, ZERO watermarks, ZERO cluttered frames."
+    )
+    return {"option": option_label, "slogan": slogan, "style": style_key, "prompt": prompt}
+
+
+def build_gala_lockup_prompt(
+    event: dict,
+    gala_text: str | None = None,
+    style_override: str | None = None,
+) -> dict:
+    """Build Art Direction prompt for a bright, luxurious stylized 'GALA DINNER' typography emblem."""
+    style_key = style_override or event.get("theme") or "luxury_gala"
+    theme = composer.resolve_theme(event)
+    kv = event.get("master_kv") or {}
+    label = (gala_text or kv.get("gala_title") or "GALA DINNER").strip()
+    prompt = (
+        f"Design an exquisite, bright, luxurious stylized typography lockup reading '{label}' for a flagship corporate gala banner. "
+        f"Art direction: radiant champagne-gold and bright ivory-pearl metallic lettering blending modern high-fashion editorial serif "
+        f"with graceful flowing light-ribbon swashes, crisp sunlit specular highlights, delicate fine stardust glints, "
+        f"and harmonious accent reflections in {theme['primary']} and {theme['accent']}. "
+        f"Tone: bright, fresh, celebratory, opulent and refined — never heavy, muddy, or dark. "
+        f"Composition: Compact horizontal crest/lockup isolated cleanly on a pure solid backdrop ({theme['bg']}) "
+        f"so it pairs effortlessly with the Master Key Visual and Program Slogan on Gala Dinner LED screens and backdrops. "
+        f"CRITICAL: Render ONLY the exact text '{label}', ZERO extra words, ZERO watermarks, ZERO cheap neon glow."
+    )
+    return {"gala_text": label, "style": style_key, "prompt": prompt}
+
+
 def _sha256_raw_bytes(rel_or_abs: str | None, data: bytes | None) -> str:
     if not rel_or_abs:
         return ""
@@ -288,6 +338,10 @@ def build_gate1_identity_payload(event: dict) -> dict:
         "concept_right_body": untra.get("concept_right_body") or "",
         "background_image": kv.get("background_image") or "",
         "lockup_image": kv.get("lockup_image") or "",
+        "slogan_lockup_image": kv.get("slogan_lockup_image") or "",
+        "gala_lockup_image": kv.get("gala_lockup_image") or "",
+        "gala_title": kv.get("gala_title") or "",
+        "kv_variant_mode": kv.get("kv_variant_mode") or "",
         "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
         "milestone_logo_image": untra.get("milestone_logo_image") or "",
         "venue_photo": untra.get("venue_photo") or "",
@@ -313,6 +367,12 @@ def compute_kv_fingerprint_from_identity(identity: dict, asset_bytes: dict[str, 
         "background_sha256": _sha256_raw_bytes(identity["background_image"], asset_bytes.get("background_image")),
         "lockup_image": identity["lockup_image"],
         "lockup_sha256": _sha256_raw_bytes(identity["lockup_image"], asset_bytes.get("lockup_image")),
+        "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
+        "slogan_lockup_sha256": _sha256_raw_bytes(identity.get("slogan_lockup_image"), asset_bytes.get("slogan_lockup_image")),
+        "gala_lockup_image": identity.get("gala_lockup_image") or "",
+        "gala_lockup_sha256": _sha256_raw_bytes(identity.get("gala_lockup_image"), asset_bytes.get("gala_lockup_image")),
+        "gala_title": identity.get("gala_title") or "",
+        "kv_variant_mode": identity.get("kv_variant_mode") or "",
         "overlay": identity["overlay"],
         "milestone_logo_image": identity["milestone_logo_image"],
         "milestone_logo_sha256": _sha256_raw_bytes(identity["milestone_logo_image"], asset_bytes.get("milestone_logo_image")),
@@ -358,6 +418,12 @@ def compute_kv_fingerprint(
         "background_sha256": _hash_asset("background_image", identity["background_image"]),
         "lockup_image": identity["lockup_image"],
         "lockup_sha256": _hash_asset("lockup_image", identity["lockup_image"]),
+        "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
+        "slogan_lockup_sha256": _hash_asset("slogan_lockup_image", identity.get("slogan_lockup_image")),
+        "gala_lockup_image": identity.get("gala_lockup_image") or "",
+        "gala_lockup_sha256": _hash_asset("gala_lockup_image", identity.get("gala_lockup_image")),
+        "gala_title": identity.get("gala_title") or "",
+        "kv_variant_mode": identity.get("kv_variant_mode") or "",
         "overlay": identity["overlay"],
         "milestone_logo_image": identity["milestone_logo_image"],
         "milestone_logo_sha256": _hash_asset("milestone_logo_image", identity["milestone_logo_image"]),
@@ -749,6 +815,14 @@ def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, di
 
     kv["background_image"] = _bytes_to_data_uri(paths.get("background_image"), raw_bytes.get("background_image"))
     kv["lockup_image"] = _bytes_to_data_uri(paths.get("lockup_image"), raw_bytes.get("lockup_image"))
+    kv["slogan_lockup_image"] = _bytes_to_data_uri(
+        paths.get("slogan_lockup_image"), raw_bytes.get("slogan_lockup_image")
+    )
+    kv["gala_lockup_image"] = _bytes_to_data_uri(
+        paths.get("gala_lockup_image"), raw_bytes.get("gala_lockup_image")
+    )
+    kv["gala_title"] = ident.get("gala_title") or ""
+    kv["kv_variant_mode"] = ident.get("kv_variant_mode") or ""
     kv["overlay"] = ident["overlay"]
 
     untra["milestone_badge"] = ident["milestone_badge"]
@@ -827,6 +901,10 @@ def apply_kv_assets(
     project_dir: Path,
     bg_path: str | None = None,
     lockup_path: str | None = None,
+    slogan_lockup_path: str | None = None,
+    gala_lockup_path: str | None = None,
+    gala_title: str | None = None,
+    kv_variant_mode: str | None = None,
     milestone_logo_path: str | None = None,
     venue_photo_path: str | None = None,
     overlay: str | None = None,
@@ -855,6 +933,21 @@ def apply_kv_assets(
         if lockup_path:
             kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
             changed_fields.append("lockup_image")
+        if slogan_lockup_path:
+            kv["slogan_lockup_image"] = _copy_in(slogan_lockup_path, "kv-slogan-lockup")
+            changed_fields.append("slogan_lockup_image")
+        if gala_lockup_path:
+            kv["gala_lockup_image"] = _copy_in(gala_lockup_path, "kv-gala-lockup")
+            changed_fields.append("gala_lockup_image")
+        if gala_title is not None:
+            kv["gala_title"] = gala_title.strip()
+            changed_fields.append("gala_title")
+        if kv_variant_mode is not None:
+            mode_norm = kv_variant_mode.strip().lower()
+            if mode_norm not in ("", "master_only", "both", "gala_only"):
+                raise ValueError("`--mode` chỉ nhận: master_only, both, gala_only")
+            kv["kv_variant_mode"] = mode_norm
+            changed_fields.append("kv_variant_mode")
         if milestone_logo_path:
             untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
             changed_fields.append("milestone_logo_image")

@@ -2,6 +2,17 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.0] - 2026-12-05
+
+### Added
+* **Hệ thống 2 Option Slogan + Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng & 2 Biến thể Key Visual tùy biến (`engine/kv_engine.py`, `engine/composer.py`, `engine/untra_deck.py`, `engine/eda.py`):**
+  * **Biến thể 1 — Master Key Visual tổng thể:** Chỉ kết hợp **Key Visual + Cụm Slogan chương trình** (`slogan_lockup_image` hoặc chữ slogan cách điệu) dùng cho nhận diện tổng thể, Teambuilding, thư mời và ấn phẩm truyền thông chung.
+  * **Biến thể 2 — Key Visual Banner Gala Dinner:** Kết hợp **Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** (`gala_lockup_image` hoặc huy hiệu ánh vàng champagne tươi sáng `.kv-gala-emblem` / `.kv-gala-pill`) dùng cho Màn LED Sân khấu Gala, Backdrop Gala và Photobooth đêm tiệc.
+  * Bổ sung 2 lệnh sinh prompt mới: `eda.cmd kv slogan-prompt <dir> --option 1|2 --slogan "..."` và `eda.cmd kv gala-prompt <dir> --text "GALA DINNER"`.
+  * Bổ sung tùy biến linh hoạt khi nạp KV và xuất ấn phẩm: `--slogan-lockup`, `--gala-lockup`, `--gala-title`, `--mode master_only|both|gala_only` trên `eda kv set` và `--kv-variant auto|master|gala` trên `eda adapt`/`resize`.
+  * Khóa toàn bộ tài sản và cấu hình mới (`slogan_lockup_image`, `gala_lockup_image`, `gala_title`, `kv_variant_mode`) vào snapshot cố định & dấu vân tay SHA-256 Gate 1/Gate 2 (truyền trực tiếp in-memory data URI, giữ nguyên 100% tính toàn vẹn `v2.2.4` và tương thích ngược 2/9 slide khi không bật chế độ Gala riêng).
+* **Cập nhật tài liệu quy trình (`SKILL.md`, `references/prompt-architecture-and-canva.md`, `references/storytelling-proposal-playbook.md`, `references/event-schema.md`):** Chuẩn hóa Gate 0, Gate 0.1 và Gate 1 kèm bộ 2 Option Slogan & 2 Biến thể Master KV / Banner Gala Dinner.
+
 ## [2.2.4] - 2026-12-05
 
 ### Fixed
