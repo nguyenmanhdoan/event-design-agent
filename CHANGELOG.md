@@ -2,6 +2,16 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.1.3] - 2026-12-05
+
+### Fixed
+* **Chặn duyệt nhầm bản KV khác với gói đã xuất ở Gate 1 (`engine/kv_engine.py`, `engine/untra_deck.py`, `engine/eda.py`):**
+  * Lưu `last_gate1_fingerprint`, `last_gate1_version` và lịch sử `gate1_exports` ngay khi chạy `eda gate1`.
+  * Lệnh `eda kv approve` bắt buộc đối chiếu dấu vân tay hiện tại với bản xuất Gate 1 gần nhất (hỗ trợ thêm tùy chọn `--fingerprint <prefix>`); từ chối (`ExitCode=2`) nếu chưa chạy `eda gate1` hoặc nếu ảnh/nội dung đã bị thay đổi sau thời điểm xuất trình duyệt.
+* **Mở rộng dấu vân tay Gate 1 bao phủ 100% nội dung Slide 01 Concept & Slide 02 Key Visual (`engine/kv_engine.py`):** Đưa tệp `brand.logo` (đường dẫn + SHA-256), bảng màu theme (`primary`, `accent`, `bg`, `bg_alt`) và toàn bộ chữ hiển thị trên 2 slide (`brand.name`, `event.kicker`, `event.tagline`, `milestone_badge`, `milestone_sub`, tiêu đề & nội dung 2 cột Concept) vào `compute_kv_fingerprint`.
+* **Xác thực toàn bộ đích trước khi sao chép với `-Target all` (`install-skill.ps1`):** Kiểm tra hợp lệ cả hai đích Codex và Antigravity trước khi ghi bất kỳ tệp nào để tránh trạng thái cập nhật nửa vời khi một đích bị lỗi.
+* **Chống mở rộng wildcard `[...]` trên đường dẫn Windows (`install-skill.ps1`):** Dùng `-LiteralPath` và `[System.IO.Directory]::CreateDirectory()` xuyên suốt quá trình xác thực, sao chép và dọn `__pycache__`.
+
 ## [2.1.2] - 2026-12-05
 
 ### Fixed

@@ -642,10 +642,15 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         br.close()
 
     sheet = qa.build_contact_sheet(slide_pngs, out_dir / overview_name)
+    gate1_fp = None
+    if gate1_only:
+        gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event)
+        kv_engine.record_gate1_export(project_dir, version=ver_num, fingerprint=gate1_fp, pdf_path=str(pdf_path))
     return {
         "mode": "gate1_kv" if gate1_only else "full_9slides",
         "version": ver_num,
         "pdf": str(pdf_path),
         "overview": str(sheet) if sheet else None,
         "slides_dir": str(png_dir),
+        "kv_fingerprint": gate1_fp,
     }

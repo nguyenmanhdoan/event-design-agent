@@ -6,54 +6,31 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Src = (Resolve-Path (Split-Path -Parent $MyInvocation.MyCommand.Path)).Path
+$Src = (Resolve-Path -LiteralPath (Split-Path -Parent $MyInvocation.MyCommand.Path)).Path
 $Items = @("SKILL.md", "README.md", "CHANGELOG.md", "requirements.txt", "setup.ps1", "bin", "engine", "references", "templates")
 $DirItems = @("bin", "engine", "references", "templates")
 
-function Copy-SkillPayload {
+function Validate-SyncTarget {
     param([Parameter(Mandatory = $true)][string]$Dest)
 
     $destFull = [System.IO.Path]::GetFullPath($Dest)
     if ($destFull.TrimEnd('\') -ieq $Src.TrimEnd('\')) {
         throw "Đích đồng bộ trùng với thư mục repo nguồn: $destFull"
     }
-
-    # Tạo thư mục đích nếu chưa có; KHÔNG xóa thư mục gốc để giữ nguyên .venv và dữ liệu cục bộ
-    New-Item -ItemType Directory -Force -Path $destFull | Out-Null
-
-    foreach ($it in $Items) {
-        $srcPath = Join-Path $Src $it
-        $dstPath = Join-Path $destFull $it
-        if (Test-Path $dstPath) {
-            Remove-Item -Path $dstPath -Recurse -Force
-        }
-        if (Test-Path $srcPath) {
-            Copy-Item -Path $srcPath -Destination $dstPath -Recurse -Force
-        }
+    if (Test-Path -LiteralPath $destFull -PathType Leaf) {
+        throw "Đích đồng bộ là tệp thay vì thư mục: $destFull"
     }
-
-    # Chỉ dọn __pycache__ bên trong các thư mục payload, tuyệt đối không quét vào .venv
-    foreach ($dirIt in $DirItems) {
-        $subDir = Join-Path $destFull $dirIt
-        if (Test-Path $subDir) {
-            Get-ChildItem -Path $subDir -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
-                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-
-    if (-not (Test-Path (Join-Path $destFull "SKILL.md"))) {
-        throw "Đồng bộ không hoàn chỉnh: thiếu SKILL.md tại $destFull"
-    }
+    return $destFull
 }
 
 function Resolve-AntigravityTarget {
     param([string]$ExplicitWorkspace)
 
     if (-not [string]::IsNullOrWhiteSpace($ExplicitWorkspace)) {
-        if (-not (Test-Path -Path $ExplicitWorkspace -PathType Container)) {
+        if (-not (Test-Path -LiteralPath $ExplicitWorkspace -PathType Container)) {
             throw "WorkspacePath không tồn tại hoặc không phải thư mục: $ExplicitWorkspace"
         }
-        $resolvedWs = (Resolve-Path $ExplicitWorkspace).Path
+        $resolvedWs = (Resolve-Path -LiteralPath $ExplicitWorkspace).Path
         $leaf = Split-Path -Leaf $resolvedWs
         if ($leaf -ieq ".agents") {
             return (Join-Path $resolvedWs "skills\event-design-agent")
@@ -63,22 +40,62 @@ function Resolve-AntigravityTarget {
 
     $parentDir = Split-Path -Parent $Src
     $agentsDir = Join-Path $parentDir ".agents"
-    if (-not (Test-Path -Path $agentsDir -PathType Container)) {
+    if (-not (Test-Path -LiteralPath $agentsDir -PathType Container)) {
         throw "Không tìm thấy thư mục .agents tại $parentDir. Truyền rõ -WorkspacePath `"<đường-dẫn-workspace>`" để đồng bộ cho Antigravity."
     }
     return (Join-Path $agentsDir "skills\event-design-agent")
 }
 
-# 1. OpenAI Codex (~/.codex/skills/event-design-agent)
-if ($Target -eq "codex" -or $Target -eq "all") {
-    $CodexSkill = Join-Path $env:USERPROFILE ".codex\skills\event-design-agent"
-    Copy-SkillPayload -Dest $CodexSkill
-    Write-Host "[OK] Updated Codex skill (preserved .venv if present): $CodexSkill"
+function Copy-SkillPayload {
+    param([Parameter(Mandatory = $true)][string]$DestFull)
+
+    # Tạo thư mục đích bằng .NET để an toàn với ký tự [ ] và KHÔNG xóa thư mục gốc nhằm giữ nguyên .venv
+    [System.IO.Directory]::CreateDirectory($DestFull) | Out-Null
+
+    foreach ($it in $Items) {
+        $srcPath = Join-Path $Src $it
+        $dstPath = Join-Path $DestFull $it
+        if (Test-Path -LiteralPath $dstPath) {
+            Remove-Item -LiteralPath $dstPath -Recurse -Force
+        }
+        if (Test-Path -LiteralPath $srcPath) {
+            Copy-Item -LiteralPath $srcPath -Destination $dstPath -Recurse -Force
+        }
+    }
+
+    # Chỉ dọn __pycache__ bên trong các thư mục payload, tuyệt đối không quét vào .venv
+    foreach ($dirIt in $DirItems) {
+        $subDir = Join-Path $DestFull $dirIt
+        if (Test-Path -LiteralPath $subDir -PathType Container) {
+            Get-ChildItem -LiteralPath $subDir -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath (Join-Path $DestFull "SKILL.md") -PathType Leaf)) {
+        throw "Đồng bộ không hoàn chỉnh: thiếu SKILL.md tại $DestFull"
+    }
 }
 
-# 2. Antigravity Workspace (<workspace>/.agents/skills/event-design-agent)
+# Bước 1: Xác thực toàn bộ đích đồng bộ TRƯỚC khi sao chép bất kỳ tệp nào (tránh cập nhật dở dang với -Target all)
+$PlannedTargets = @()
+if ($Target -eq "codex" -or $Target -eq "all") {
+    $CodexSkill = Join-Path $env:USERPROFILE ".codex\skills\event-design-agent"
+    $PlannedTargets += @{
+        Label = "Codex"
+        Dest  = (Validate-SyncTarget -Dest $CodexSkill)
+    }
+}
 if ($Target -eq "antigravity" -or $Target -eq "all") {
     $AgentsSkill = Resolve-AntigravityTarget -ExplicitWorkspace $WorkspacePath
-    Copy-SkillPayload -Dest $AgentsSkill
-    Write-Host "[OK] Synced Antigravity Workspace skill (preserved .venv if present): $AgentsSkill"
+    $PlannedTargets += @{
+        Label = "Antigravity Workspace"
+        Dest  = (Validate-SyncTarget -Dest $AgentsSkill)
+    }
+}
+
+# Bước 2: Chỉ thực thi sao chép khi tất cả đích đều hợp lệ
+foreach ($entry in $PlannedTargets) {
+    Copy-SkillPayload -DestFull $entry.Dest
+    Write-Host "[OK] Synced $($entry.Label) skill (preserved .venv if present): $($entry.Dest)"
 }

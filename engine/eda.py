@@ -327,9 +327,20 @@ def cmd_kv(args: list[str]) -> int:
         return 0
     if sub in ("approve", "reject"):
         note = _opt(rest, "--note", "")
-        st = kv_engine.set_kv_decision(pdir, approved=(sub == "approve"), note=note)
+        expected_fp = _opt(rest, "--fingerprint")
+        try:
+            st = kv_engine.set_kv_decision(
+                pdir,
+                approved=(sub == "approve"),
+                note=note,
+                expected_fingerprint=expected_fp,
+            )
+        except PermissionError as e:
+            print(str(e))
+            return 2
         if sub == "approve":
-            print(f"[GATE 1 APPROVED] Đã chốt duyệt Key Visual v{st['version']} ({note}). Đã mở khóa Bước 2 (`eda untra-deck`, `eda adapt`).")
+            fp_short = (st.get("approved_fingerprint") or "")[:12]
+            print(f"[GATE 1 APPROVED] Đã chốt duyệt Key Visual v{st['version']} (fp: {fp_short}) ({note}). Đã mở khóa Bước 2 (`eda untra-deck`, `eda adapt`).")
         else:
             print(f"[GATE 1 REJECTED] Chưa duyệt KV ({note}). Chuyển sang vòng thiết kế v{st['version']} — sửa Concept/KV và chạy lại `eda gate1`.")
         return 0
@@ -348,6 +359,8 @@ def cmd_gate1(args: list[str]) -> int:
     print(f"     PDF trình duyệt Bước 1: {res['pdf']}")
     print(f"     Ảnh tổng quan 2 Slide:  {res['overview']}")
     print(f"     Slide PNG:              {res['slides_dir']}")
+    if res.get("kv_fingerprint"):
+        print(f"     Dấu vân tay Gate 1:     {res['kv_fingerprint'][:12]}")
     print("     -> DỪNG CHỜ DUYỆT. Nếu duyệt: `eda kv approve <dir> --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")
     return 0
 
