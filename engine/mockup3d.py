@@ -478,6 +478,17 @@ def generate_pitch_package(
         )
 
         published_hashes: dict[str, str] = {}
+        all_moves: list[tuple[Path, Path]] = []
+        if stage_stage and stage_out and stage_out_bytes is not None:
+            all_moves.append((stage_stage, stage_out))
+            published_hashes[stage_out.name] = hashlib.sha256(stage_out_bytes).hexdigest()
+        if lobby_stage and lobby_out and lobby_out_bytes is not None:
+            all_moves.append((lobby_stage, lobby_out))
+            published_hashes[lobby_out.name] = hashlib.sha256(lobby_out_bytes).hexdigest()
+        all_moves.append((posm_stage, posm_out))
+        published_hashes[posm_out.name] = hashlib.sha256(posm_out_bytes).hexdigest()
+        all_moves.append((deck_stage, deck_pdf))
+
         with kv_engine.project_lock(project_dir):
             live_event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
             content_lock.enforce_lock(live_event)
@@ -487,22 +498,17 @@ def generate_pitch_package(
                     "[GATE 2 CHẶN] Bản Key Visual được duyệt đã thay đổi trong lúc chạy `eda pitch`. "
                     "Hủy công bố đầu ra cũ; hãy chạy lại `eda pitch`."
                 )
-            if stage_stage and stage_out and stage_out_bytes is not None:
-                os.replace(stage_stage, stage_out)
-                published_hashes[stage_out.name] = hashlib.sha256(stage_out_bytes).hexdigest()
-            if lobby_stage and lobby_out and lobby_out_bytes is not None:
-                os.replace(lobby_stage, lobby_out)
-                published_hashes[lobby_out.name] = hashlib.sha256(lobby_out_bytes).hexdigest()
-            os.replace(posm_stage, posm_out)
-            published_hashes[posm_out.name] = hashlib.sha256(posm_out_bytes).hexdigest()
-            os.replace(deck_stage, deck_pdf)
-            kv_engine.write_intermediate_manifest(
+            manifest_dict = kv_engine.build_intermediate_manifest_dict(
                 pitch_dir,
                 approved_fp,
                 file_hashes=published_hashes,
                 merge_same_kv=False,
                 png_dir=pitch_dir,
             )
+            stage_manifest = run_stage / "kv-manifest.json"
+            kv_engine.atomic_write_json(stage_manifest, manifest_dict)
+            all_moves.append((stage_manifest, pitch_dir / "kv-manifest.json"))
+            kv_engine.publish_files_transactional(all_moves)
     finally:
         if run_stage.exists():
             shutil.rmtree(run_stage, ignore_errors=True)

@@ -258,8 +258,15 @@ def cmd_adapt(args: list[str]) -> int:
                 page.close()
             browser.close()
 
-        # Công bố nguyên tử PNG + PDF + kv-manifest.json (tính từ bytes riêng trong staging) dưới project_lock
-        published_hashes: dict[str, str] = {}
+        # Công bố nguyên tử có hoàn tác toàn bộ PNG + PDF + kv-manifest.json + qa-report.json dưới project_lock
+        published_hashes = {dst_p.name: sha_val for _, dst_p, sha_val in staged_png_moves}
+        staged_sheet_items = [
+            (f"{label}", src_p)
+            for (label, _), (src_p, _, _) in zip(sheet_items, staged_png_moves)
+        ]
+        stage_sheet_path = qa.build_contact_sheet(staged_sheet_items, run_stage / "overview-contact-sheet.png")
+        final_sheet_path = out_root / "overview-contact-sheet.png"
+
         with kv_engine.project_lock(pdir):
             live_event = json.loads(cfg_path.read_text(encoding="utf-8"))
             if "--force" not in args:
@@ -271,21 +278,16 @@ def cmd_adapt(args: list[str]) -> int:
                     "Hủy công bố đầu ra cũ; hãy chạy lại `eda adapt`."
                 )
 
-            for src_p, dst_p, sha_val in staged_png_moves:
-                os.replace(src_p, dst_p)
-                published_hashes[dst_p.name] = sha_val
-            for src_f, dst_f in staged_file_moves:
-                if src_f.is_file():
-                    os.replace(src_f, dst_f)
-
-            kv_engine.write_intermediate_manifest(
+            manifest_dict = kv_engine.build_intermediate_manifest_dict(
                 out_root,
                 approved_bundle["fingerprint"],
                 file_hashes=published_hashes,
                 merge_same_kv=True,
                 png_dir=png_dir,
             )
-            sheet_path = qa.build_contact_sheet(sheet_items, out_root / "overview-contact-sheet.png")
+            stage_manifest = run_stage / "kv-manifest.json"
+            kv_engine.atomic_write_json(stage_manifest, manifest_dict)
+
             summary = {
                 "event": (event.get("event") or {}).get("name"),
                 "kv_fingerprint": approved_bundle["fingerprint"],
@@ -293,10 +295,21 @@ def cmd_adapt(args: list[str]) -> int:
                 "total": len(qa_results),
                 "errors": sum(len(r["errors"]) for r in qa_results),
                 "warnings": sum(len(r["warnings"]) for r in qa_results),
-                "contact_sheet": str(sheet_path) if sheet_path else None,
+                "contact_sheet": str(final_sheet_path) if stage_sheet_path else None,
                 "items": qa_results,
             }
-            kv_engine.atomic_write_json(out_root / "qa-report.json", summary)
+            stage_summary = run_stage / "qa-report.json"
+            kv_engine.atomic_write_json(stage_summary, summary)
+
+            all_moves: list[tuple[Path, Path]] = [(src_p, dst_p) for src_p, dst_p, _ in staged_png_moves]
+            all_moves.extend((src_f, dst_f) for src_f, dst_f in staged_file_moves if src_f.is_file())
+            if stage_sheet_path and Path(stage_sheet_path).is_file():
+                all_moves.append((Path(stage_sheet_path), final_sheet_path))
+            all_moves.append((stage_manifest, out_root / "kv-manifest.json"))
+            all_moves.append((stage_summary, out_root / "qa-report.json"))
+
+            kv_engine.publish_files_transactional(all_moves)
+            sheet_path = final_sheet_path if stage_sheet_path else None
     except PermissionError as e:
         print(str(e))
         return 2

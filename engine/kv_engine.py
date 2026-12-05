@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -538,20 +539,75 @@ def _bytes_to_data_uri(path: Path | None, data: bytes | None) -> str:
     return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
 
 
-def write_intermediate_manifest(
+def publish_files_transactional(moves: list[tuple[Path, Path]]) -> None:
+    """Atomically publish a batch of `(staged_src, final_dst)` files with full rollback on error.
+
+    - Backs up every existing `final_dst` before modifying any destination file.
+    - Records each item before replacing so partial failures roll back every touched file.
+    - Preserves backup files if rollback itself fails so the last known good output is never lost.
+    """
+    if not moves:
+        return
+    run_id = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+    records: list[dict] = []
+    retained_backups: set[Path] = set()
+
+    try:
+        # Pha 1: Sao lưu toàn bộ tệp đích đang tồn tại TRƯỚC khi thay đổi bất kỳ tệp nào
+        for idx, (src, dst) in enumerate(moves):
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            existed = dst.is_file()
+            bak: Path | None = None
+            if existed:
+                bak = dst.with_name(f".{dst.name}.bak.{run_id}.{idx}")
+                shutil.copy2(dst, bak)
+            records.append({
+                "src": src,
+                "dst": dst,
+                "existed": existed,
+                "bak": bak,
+                "touched": False,
+            })
+
+        # Pha 2: Công bố lần lượt từng tệp đã staging
+        for rec in records:
+            rec["touched"] = True
+            os.replace(rec["src"], rec["dst"])
+    except Exception:
+        # Hoàn tác ngược toàn bộ các tệp đã chạm vào
+        for rec in reversed(records):
+            if not rec["touched"]:
+                continue
+            dst = rec["dst"]
+            bak = rec["bak"]
+            try:
+                if rec["existed"] and bak is not None and bak.is_file():
+                    os.replace(bak, dst)
+                elif not rec["existed"] and dst.is_file():
+                    dst.unlink()
+            except Exception:
+                if bak is not None and bak.is_file():
+                    retained_backups.add(bak)
+        raise
+    finally:
+        for rec in records:
+            bak = rec["bak"]
+            if bak is not None and bak.is_file() and bak not in retained_backups:
+                try:
+                    bak.unlink()
+                except OSError:
+                    pass
+
+
+def build_intermediate_manifest_dict(
     out_dir: Path,
     kv_fingerprint: str,
     png_paths: list[Path] | None = None,
     file_hashes: dict[str, str] | None = None,
     merge_same_kv: bool = False,
     png_dir: Path | None = None,
-) -> Path:
-    """Bind rendered intermediate PNGs (adapt/vdp/pitch) to the exact approved KV fingerprint.
-
-    Prefer passing precomputed `file_hashes` computed from private staged bytes before publishing
-    so concurrent runs cannot overwrite a shared path before hashing. When `merge_same_kv=True`,
-    existing valid entries belonging to the exact same `kv_fingerprint` are preserved.
-    """
+) -> dict:
+    """Build the intermediate `kv-manifest.json` dictionary (merging intact same-KV entries when requested)."""
     mpath = out_dir / "kv-manifest.json"
     files_map: dict[str, str] = {}
 
@@ -579,12 +635,32 @@ def write_intermediate_manifest(
             if p and p.is_file():
                 files_map[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
 
-    manifest = {
+    return {
         "schema": "eda-intermediate-v1",
         "kv_fingerprint": kv_fingerprint,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "files": files_map,
     }
+
+
+def write_intermediate_manifest(
+    out_dir: Path,
+    kv_fingerprint: str,
+    png_paths: list[Path] | None = None,
+    file_hashes: dict[str, str] | None = None,
+    merge_same_kv: bool = False,
+    png_dir: Path | None = None,
+) -> Path:
+    """Bind rendered intermediate PNGs (adapt/vdp/pitch) to the exact approved KV fingerprint."""
+    manifest = build_intermediate_manifest_dict(
+        out_dir,
+        kv_fingerprint,
+        png_paths=png_paths,
+        file_hashes=file_hashes,
+        merge_same_kv=merge_same_kv,
+        png_dir=png_dir,
+    )
+    mpath = out_dir / "kv-manifest.json"
     atomic_write_json(mpath, manifest)
     return mpath
 
@@ -892,8 +968,17 @@ def set_kv_decision(
             matched_fp = matches[0]
             matched_meta = active_exports[matched_fp]
             snapshot_ref = (matched_meta.get("snapshot_dir") or "").strip()
-            # Xác thực tính toàn vẹn của snapshot cố định trước khi ghi nhận duyệt
-            load_verified_snapshot(project_dir, snapshot_ref, matched_fp)
+            # Xác thực tính toàn vẹn của snapshot cố định VÀ tệp PDF Gate 1 trước khi ghi nhận duyệt
+            snap_bundle = load_verified_snapshot(project_dir, snapshot_ref, matched_fp)
+            snap_parent = Path(snap_bundle["snapshot_dir"]).parent
+            artifacts_meta = (snap_bundle.get("manifest") or {}).get("artifacts") or {}
+            pdf_ref = (matched_meta.get("pdf") or "").strip()
+            expected_pdf_name = (artifacts_meta.get("pdf_name") or "").strip() or (Path(pdf_ref).name if pdf_ref else "")
+            if not expected_pdf_name or not verify_gate1_reusable_artifacts(snap_parent, snap_bundle, expected_pdf_name):
+                raise PermissionError(
+                    f"[GATE 1 CHẶN] Tệp PDF trình duyệt gắn với mã `{matched_fp[:12]}` bị rỗng, thiếu hoặc không khớp mã toàn vẹn SHA-256. "
+                    "Hãy chạy lại `eda gate1 <project_dir>` để dựng lại bản trình duyệt hợp lệ trước khi duyệt."
+                )
 
             history = list(cur.get("history") or [])
             history.append({

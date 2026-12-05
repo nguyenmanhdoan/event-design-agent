@@ -2,6 +2,12 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.2.4] - 2026-12-05
+
+### Fixed
+* **Công bố giao dịch có hoàn tác tự động cho `adapt`, `vdp` và `pitch` (`engine/kv_engine.py`, `engine/eda.py`, `engine/vdp.py`, `engine/mockup3d.py`):** Bổ sung `publish_files_transactional` sao lưu toàn bộ tệp đích trước khi ghi và hoàn tác ngược khi bất kỳ tệp nào bị khóa/lỗi giữa chừng (giữ nguyên bộ PNG và `kv-manifest.json` hợp lệ trước đó, bảo toàn bản sao lưu nếu hoàn tác gặp lỗi).
+* **Kiểm tra toàn vẹn PDF Gate 1 ngay khi chạy `eda kv approve` (`engine/kv_engine.py`):** Đối chiếu SHA-256 và header `%PDF-` của tệp PDF trình duyệt gắn với mã duyệt bằng `verify_gate1_reusable_artifacts` trước khi ghi nhận phê duyệt; chặn (`ExitCode=2`) nếu PDF bị rỗng, thiếu hoặc hỏng sau khi xuất.
+
 ## [2.2.3] - 2026-12-05
 
 ### Fixed

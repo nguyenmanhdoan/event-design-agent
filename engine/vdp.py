@@ -114,29 +114,42 @@ def run_vdp_batch(
 
             browser.close()
 
-        published_hashes: dict[str, str] = {}
+        published_hashes = {dst_p.name: sha_val for _, dst_p, sha_val in staged_png_moves}
+        stage_combined_pdf = run_stage / f"{preset_key}-batch-print.pdf"
+        combined_pdf = out_dir / f"{preset_key}-batch-print.pdf"
+        with open(stage_combined_pdf, "wb") as f:
+            merged_writer.write(f)
+
+        cmyk_res = None
+        stage_cmyk_pdf = run_stage / f"{preset_key}-batch-cmyk.pdf"
+        final_cmyk_pdf = out_dir / f"{preset_key}-batch-cmyk.pdf"
+        if cmyk and preset.get("is_print"):
+            cmyk_res = prepress.convert_pdf_to_cmyk(stage_combined_pdf, stage_cmyk_pdf)
+
+        staged_preview_items = [(label, src_p) for (label, _), (src_p, _, _) in zip(png_files[:12], staged_png_moves[:12])]
+        stage_sheet = qa.build_contact_sheet(staged_preview_items, run_stage / "preview-contact-sheet.png")
+        final_sheet = out_dir / "preview-contact-sheet.png"
+
         with kv_engine.project_lock(project_dir):
-            for src_p, dst_p, sha_val in staged_png_moves:
-                os.replace(src_p, dst_p)
-                published_hashes[dst_p.name] = sha_val
+            all_moves: list[tuple[Path, Path]] = [(src_p, dst_p) for src_p, dst_p, _ in staged_png_moves]
+            all_moves.append((stage_combined_pdf, combined_pdf))
+            if stage_cmyk_pdf.is_file():
+                all_moves.append((stage_cmyk_pdf, final_cmyk_pdf))
+            if stage_sheet and Path(stage_sheet).is_file():
+                all_moves.append((Path(stage_sheet), final_sheet))
             if kv_fingerprint:
-                kv_engine.write_intermediate_manifest(
+                manifest_dict = kv_engine.build_intermediate_manifest_dict(
                     out_dir,
                     kv_fingerprint,
                     file_hashes=published_hashes,
                     merge_same_kv=False,
                     png_dir=png_dir,
                 )
-
-            combined_pdf = out_dir / f"{preset_key}-batch-print.pdf"
-            with open(combined_pdf, "wb") as f:
-                merged_writer.write(f)
-
-            cmyk_res = None
-            if cmyk and preset.get("is_print"):
-                cmyk_res = prepress.convert_pdf_to_cmyk(combined_pdf, out_dir / f"{preset_key}-batch-cmyk.pdf")
-
-            sheet_path = qa.build_contact_sheet(png_files[:12], out_dir / "preview-contact-sheet.png")
+                stage_manifest = run_stage / "kv-manifest.json"
+                kv_engine.atomic_write_json(stage_manifest, manifest_dict)
+                all_moves.append((stage_manifest, out_dir / "kv-manifest.json"))
+            kv_engine.publish_files_transactional(all_moves)
+            sheet_path = final_sheet if stage_sheet else None
     finally:
         if run_stage.exists():
             shutil.rmtree(run_stage, ignore_errors=True)
