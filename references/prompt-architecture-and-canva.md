@@ -1,0 +1,60 @@
+# Art-Directed Prompt Architecture & Live Canva Export Workflow
+
+Tài liệu bắt buộc dùng cho **Gate 0.1 (Duyệt Prompt KV)**, **Giai đoạn 3 (Thiết kế không gian tuần tự)** và **Giai đoạn 4B (Xuất bản chỉnh sửa trực tiếp trên Canva qua MCP `canva_canva`)**.
+
+## 1. Gate 0.1 — Chuẩn Viết Prompt Key Visual 3D (Ít Nhất 2 Option Khác Biệt)
+
+Tuyệt đối **CẤM** viết prompt ngắn 1–2 dòng chung chung rồi sinh ảnh ngay. Sau khi người dùng duyệt **Gate 0 (Big Idea + Câu chuyện 3 Chương)**, bắt buộc soạn và trình duyệt **ít nhất 2 Prompt Option Key Visual độc lập** (cộng 1 Prompt **Logo Mốc Năm 3D** nếu là sự kiện kỷ niệm).
+
+### 1.1. Bắt buộc 2 Option phải khác nhau hoàn toàn về hình tượng ẩn dụ
+* **Option 1:** Một ẩn dụ thị giác riêng gắn DNA doanh nghiệp (VD: kiến trúc tương lai + luồng năng lượng hội tụ).
+* **Option 2:** Một ẩn dụ thị giác khác biệt hoàn toàn (VD: đoàn tàu / cánh buồm / tinh thể ánh sáng chuyển động về phía chân trời).
+* Mỗi Option đi kèm **Visual Rationale (3–4 dòng tiếng Việt)** giải thích mỗi chi tiết trong ảnh đại diện cho điều gì của khách hàng.
+
+### 1.2. Cấu trúc 7 lớp bắt buộc trong mỗi Prompt (Art-Directed Prompt Spec)
+Mỗi prompt tiếng Anh dùng để sinh ảnh phải ghi đủ 7 lớp chi tiết sau:
+1. **Subject & Core Metaphor:** Mô tả rõ vật thể/biểu tượng trung tâm gắn với DNA ngành hàng của khách.
+2. **Spatial Composition (16:9):** Phân rõ 3 tầng chiều sâu *Foreground – Midground – Background* và hướng dẫn ánh nhìn.
+3. **High-Craft 3D Materials & Textures:** Chỉ rõ chất liệu cao cấp (*brushed champagne gold, fluted sculptural glass, matte architectural stone, silk light ribbons, botanical greenery, subtle volumetric light rays*) — cấm mô tả chung chung kiểu *"3D modern background"*.
+4. **Cinematic Lighting & Camera:** Kiểu ánh sáng (*rim lighting, warm key light, atmospheric haze, crisp specular reflections*) và góc máy (*wide architectural 24mm–35mm lens, shallow depth of field*).
+5. **Exact Brand Color Lock:** Ghi rõ mã màu thương hiệu đã chốt ở Gate 0 (VD: deep navy `#0A1E3F`, champagne gold `#D4AF37`, emerald `#0F766E`) — **zero off-palette colors**.
+6. **Clean Negative Space:** Chỉ định rõ vùng thoáng (trung tâm hoặc 1/3 trái/phải) để đặt **Logo khách hàng, Tên chủ đề và Logo Mốc Năm** sắc nét không bị rối nền.
+7. **Negative Constraints:** Bắt buộc kết thúc bằng lệnh cấm: `No text, no typography, no letters, no numbers (except milestone logo prompt), no watermarks, no flat clipart, no cheap neon gradients, no cluttered borders.`
+
+**DỪNG TẠI GATE 0.1:** Trình bày nguyên văn ít nhất 2 Prompt Option KV (+ Prompt Logo Mốc Năm) kèm Visual Rationale để người dùng **duyệt hoặc chỉnh sửa câu chữ prompt** -> sau khi duyệt mới chạy sinh ảnh **Gate 1**.
+
+## 2. Giai đoạn 3 — Quy trình Tuần tự Không gian (Prompt -> Duyệt -> Render -> Duyệt)
+
+Sau khi **Gate 1 (KV + Logo Mốc Năm)** được duyệt (`eda.cmd kv approve`), khóa chặt **Visual Anchor** (bảng màu hex, chất liệu chủ đạo, đường cong/hình khối kiến trúc, nguồn sáng của KV đã chọn).
+
+**Cấm render ồ ạt tất cả không gian trong 1 lượt.** Triển khai tuần tự từng hạng mục theo đúng **Guest Journey** — mỗi bước bắt buộc đi qua đủ 2 nhịp *(A: Trình Prompt chi tiết đồng bộ Visual Anchor -> Chờ duyệt -> B: Render hình & chốt xong mới sang bước kế)*:
+
+* **Bước 3.1 — 3D Top View & Không gian Foyer dẫn lối:** Toàn cảnh mặt bằng 3D và đường ánh sáng/đường cong dẫn khách từ cửa vào sảnh.
+* **Bước 3.2 — Cổng chào 3D (Welcome Gate):** Khối kiến trúc hộp đèn logo thương hiệu ngay đầu tuyến ánh sáng, đúng tỷ lệ người đi qua.
+* **Bước 3.3 — Vách Lịch sử nối liền Vách Tri ân tương tác:** Các cột mốc năm lịch sử trên đường cong đồng bộ KV + khu vực khách dán ảnh lấy liền.
+* **Bước 3.4 — Photobooth 3D (6.000 × 3.000 × 1.000 mm):** Bục thảm phát sáng, mảng chất liệu chủ đạo, Logo Mốc Năm 3D nổi và vùng đứng chụp ảnh chuẩn sáng.
+* **Bước 3.5 — Sân khấu 3D & Phối cảnh Ballroom / Sảnh thật:** Góc chính diện & 3/4 có cánh gà 3D, bậc thang LED, màn LED hiển thị Master KV đã duyệt, kết hợp đạo cụ tương tác phục vụ Key Moment (VD: hệ bóng Kinetic trần + quả cầu LED trên từng bàn tiệc). Nếu khách cung cấp ảnh sảnh thật (`venue_photo`), bám sát kiến trúc trần/cột của sảnh đó.
+* **Bước 3.6 — Minh họa Storyboard Tiết mục Mở màn & 2 Option Key Moment:** Sinh hình minh họa sân khấu cho các hồi cao trào (Mở màn 3–4 Hồi + Option 1 & Option 2 Key Moment) đồng bộ 100% thiết kế Sân khấu ở Bước 3.5.
+* **Bước 3.7 — Standee (3 mẫu 800×2000mm) & Bộ POSM đồng bộ:** Áp Master KV và hệ typography đã chốt sang Standee Welcome/Guide/Map, Phiếu Lucky Draw, Thẻ BTC, Poster và Thư mời.
+
+## 3. Giai đoạn 4B — Kết nối Canva MCP Xuất Bản Chỉnh Sửa Trực Tiếp
+
+Sử dụng trực tiếp MCP **`canva_canva`** đã đăng nhập trên Google Antigravity để xuất bản **Canva Presentation** cho phép người dùng mở lên sửa chữ, đổi ảnh, chỉnh bố cục ngay lập tức:
+
+1. **Xác minh tài khoản & Brand Kit:**
+   * Gọi `get-logged-in-account-details` (xác nhận phiên Canva đang đăng nhập) và `list-brand-kits` (lấy `brand_kit_id` của Untra Group hoặc khách hàng nếu có).
+2. **Tải toàn bộ tài nguyên đã duyệt lên thư viện Canva (`create-upload-url`):**
+   * Với mỗi tệp cục bộ cần đưa vào deck (Master KV đã duyệt, Logo Mốc Năm 3D, ảnh phối cảnh 3.1–3.6, logo khách hàng, hoặc file `.pptx` xuất từ `eda.cmd pptx`):
+     1. Gọi MCP tool `create-upload-url` để nhận `upload_url` dùng 1 lần.
+     2. Gửi HTTP POST chứa **raw file bytes** tới `upload_url` với header `Content-Type: application/octet-stream` (không dùng multipart form hay JSON wrapper) để nhận `resource_id`.
+3. **Khởi tạo Canva Presentation chỉnh sửa 100% (`create-design`):**
+   * Gọi MCP tool `create-design` với:
+     * `format`: `"Presentation"`
+     * `brand_kit_id`: ID Brand Kit phù hợp (nếu có)
+     * `outline`: Danh sách slide theo đúng cấu trúc **5 Phần – 3 Chương** đã chốt và đã qua `viet-humanize` + Fact Lock
+     * `references`: Mảng các `resource_id` hình ảnh/file đã upload ở Bước 2 (theo đúng thứ tự slide, tối đa 10 reference mỗi lượt; nếu nhiều hơn, tạo thêm trang hoặc chèn bằng `edit-design`)
+     * `brief`: Mô tả rõ phong cách, bảng màu hex, Mood & Tone và ngôn ngữ tiếng Việt của sự kiện.
+4. **Chỉnh sửa tinh & Kiểm duyệt thương hiệu ngay trên Canva:**
+   * Trả trực tiếp **đường link Canva** cho người dùng kiểm tra và chỉnh sửa tay bất kỳ lúc nào.
+   * Khi cần sửa hàng loạt chữ, đổi ảnh slide hoặc cập nhật tiêu đề bằng AI -> dùng MCP `edit-design` (hoặc skill `canva-edit-design`).
+   * Khi cần rà soát độ lệch màu/font -> dùng skill `canva-brand-check`; khi cần nhân bản nhanh ra các khổ mạng xã hội -> dùng `canva-resize-for-social-media`.

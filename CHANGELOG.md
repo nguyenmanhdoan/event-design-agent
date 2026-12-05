@@ -2,6 +2,14 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.1.0] - 2026-12-05
+
+### Added
+* **Tệp mới `references/prompt-architecture-and-canva.md`:** Chuẩn hóa kiến trúc Prompt 7 lớp, quy trình thiết kế không gian tuần tự và luồng xuất trực tiếp sang Canva chỉnh sửa được:
+  * **Gate 0.1 — Duyệt Prompt KV 7 lớp trước khi vẽ:** Bắt buộc tạo ít nhất **2 Prompt Option Key Visual khác biệt hoàn toàn về hình tượng ẩn dụ** (+ Prompt Logo Mốc Năm 3D) đầy đủ 7 lớp (*Core Metaphor · 16:9 Spatial Depth · High-Craft 3D Materials · Cinematic Lighting/Camera · Brand Hex Palette Lock · Clean Negative Space · Negative Constraints*) để người dùng duyệt trước rồi mới sinh ảnh demo Gate 1.
+  * **Giai đoạn 3 Tuần tự theo Guest Journey (`3.1` -> `3.7`):** Cấm render ồ ạt 1 lượt gây sơ sài; khóa chặt **Visual Anchor** từ Master KV và đi cuốn chiếu *Prompt chi tiết -> Duyệt Prompt -> Render -> Duyệt ảnh* qua 7 mục (Foyer/Top View -> Cổng chào -> Vách Lịch sử/Tri ân -> Photobooth -> Sân khấu/Ballroom -> Storyboard Mở màn & Key Moment -> Standee/POSM).
+  * **Giai đoạn 4B — Kết nối Canva MCP (`canva_canva`):** Upload toàn bộ ảnh 3D/tài sản đã duyệt qua `create-upload-url` và xuất thẳng **Canva Presentation chỉnh sửa trực tiếp 100%** qua `create-design` (hỗ trợ sửa tiếp bằng `edit-design` và rà soát thương hiệu bằng `canva-brand-check`).
+
 ## [2.0.0] - 2026-12-04
 
 ### Added
