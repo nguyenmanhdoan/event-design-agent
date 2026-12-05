@@ -774,16 +774,25 @@ def build_intermediate_manifest_dict(
     if merge_same_kv and mpath.is_file():
         try:
             existing = json.loads(mpath.read_text(encoding="utf-8"))
-            if (existing.get("kv_fingerprint") or "").strip().lower() == kv_fingerprint.strip().lower():
-                base_png_dir = png_dir or (out_dir / "png")
-                for fname, fsha in (existing.get("files") or {}).items():
-                    cand = base_png_dir / fname
-                    if not cand.is_file():
-                        cand = out_dir / fname
-                    if cand.is_file() and fsha:
-                        if hashlib.sha256(cand.read_bytes()).hexdigest() == str(fsha).lower():
-                            files_map[fname] = str(fsha).lower()
-        except (OSError, json.JSONDecodeError):
+            if isinstance(existing, dict):
+                raw_fp = existing.get("kv_fingerprint")
+                existing_files = existing.get("files")
+                if (
+                    isinstance(raw_fp, str)
+                    and raw_fp.strip().lower() == kv_fingerprint.strip().lower()
+                    and isinstance(existing_files, dict)
+                ):
+                    base_png_dir = png_dir or (out_dir / "png")
+                    for fname, fsha in existing_files.items():
+                        if not isinstance(fname, str) or not isinstance(fsha, str) or not fsha.strip():
+                            continue
+                        cand = base_png_dir / fname
+                        if not cand.is_file():
+                            cand = out_dir / fname
+                        if cand.is_file():
+                            if hashlib.sha256(cand.read_bytes()).hexdigest() == fsha.strip().lower():
+                                files_map[fname] = fsha.strip().lower()
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             pass
 
     if file_hashes:
@@ -844,11 +853,24 @@ def load_verified_intermediate_png(
         return None
     try:
         manifest = json.loads(mpath.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
         if strict_on_stale:
             raise PermissionError(f"[GATE 2 CHẶN] Tệp `{mpath}` bị hỏng; hãy xuất lại bước trước.")
         return None
-    rec_fp = (manifest.get("kv_fingerprint") or "").strip().lower()
+    if not isinstance(manifest, dict):
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Tệp `{mpath}` sai cấu trúc manifest (phải là JSON object); hãy xuất lại bước trước."
+            )
+        return None
+    raw_fp = manifest.get("kv_fingerprint")
+    if not isinstance(raw_fp, str):
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Tệp `{mpath}` thiếu hoặc sai kiểu trường `kv_fingerprint`; hãy xuất lại bước trước."
+            )
+        return None
+    rec_fp = raw_fp.strip().lower()
     if rec_fp != expected_fp.strip().lower():
         if strict_on_stale:
             raise PermissionError(
@@ -857,16 +879,30 @@ def load_verified_intermediate_png(
                 "Hãy chạy lại `eda adapt` / `eda vdp` cho bản KV đang duyệt trước khi chạy `eda pitch`."
             )
         return None
-    expected_sha = (manifest.get("files") or {}).get(png_path.name)
-    if not expected_sha:
+    files_map = manifest.get("files")
+    if not isinstance(files_map, dict):
         if strict_on_stale:
             raise PermissionError(
-                f"[GATE 2 CHẶN] Ảnh `{png_path.name}` không có trong `kv-manifest.json` tại `{out_dir}`. Hãy xuất lại."
+                f"[GATE 2 CHẶN] Tệp `{mpath}` sai cấu trúc trường `files`; hãy xuất lại bước trước."
             )
         return None
-    raw_bytes = png_path.read_bytes()
+    expected_sha = files_map.get(png_path.name)
+    if not isinstance(expected_sha, str) or not expected_sha.strip():
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Ảnh `{png_path.name}` không có mã kiểm tra hợp lệ trong `kv-manifest.json` tại `{out_dir}`. Hãy xuất lại."
+            )
+        return None
+    try:
+        raw_bytes = png_path.read_bytes()
+    except OSError:
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Không thể đọc ảnh trung gian `{png_path.name}` tại `{out_dir}`. Hãy xuất lại bước trước."
+            )
+        return None
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
-    if actual_sha != str(expected_sha).lower():
+    if actual_sha != expected_sha.strip().lower():
         if strict_on_stale:
             raise PermissionError(
                 f"[GATE 2 CHẶN] Ảnh trung gian `{png_path.name}` đã bị sửa sau khi xuất. Hãy xuất lại bước trước."

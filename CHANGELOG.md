@@ -2,6 +2,15 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.4] - 2026-12-05
+
+### Fixed
+* **Giữ trực tiếp bytes ảnh sân khấu đã xác thực trong `eda pitch` (`engine/mockup3d.py`):** Khi kiểm tra từng thư mục ứng viên (`output/adapt`, `output/adapt-gala`, `output/adapt-master` hoặc biến thể chỉ định), `_probe_stage_dir` giữ nguyên cặp `(Path, bytes)` của `holding_slide_16x9` và `led_main_8x4` ngay lúc xác thực và dùng trực tiếp khi dựng phối cảnh 3D/deck mà không đọc lại tệp từ đĩa. Nếu người dùng chỉ xuất lại 1 trong 2 preset sân khấu sau khi duyệt KV mới, ảnh cũ còn sót lại của preset kia và các ấn phẩm phụ trợ không thuộc manifest mới bị bỏ qua an toàn thay vì làm lệnh dừng với mã `2`.
+* **Kiểm tra cấu trúc JSON của `kv-manifest.json` trong bộ đọc chung (`engine/kv_engine.py`):** Trong `load_verified_intermediate_png` và `build_intermediate_manifest_dict`, xác thực kiểu dữ liệu của root object, `kv_fingerprint`, `files`, và từng giá trị mã băm (cùng bắt `UnicodeDecodeError` và `OSError`) để tệp manifest hợp lệ cú pháp JSON nhưng sai cấu trúc phát `PermissionError` sạch sẽ thay vì `AttributeError`/`TypeError`, giúp chế độ `auto` bỏ qua thư mục hỏng và thử thư mục biến thể kế tiếp.
+
+### Tests
+* **Bổ sung bộ kiểm thử hồi quy (`tests/test_pitch_and_manifest_regression.py`):** Phủ đầy đủ kịch bản xuất lại 1 trong 2 preset sân khấu sau khi duyệt KV mới (`auto` và `--kv-variant gala`), 4 dạng `kv-manifest.json` sai cấu trúc JSON, xác minh ảnh sân khấu chỉ được đọc xác thực đúng 1 lần (chống TOCTOU) và bảo vệ chống chèn tệp ảnh vào ô trống của snapshot.
+
 ## [2.3.3] - 2026-12-05
 
 ### Fixed

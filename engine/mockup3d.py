@@ -383,7 +383,36 @@ def generate_pitch_package(
     approved_fp = approved_bundle["fingerprint"]
     ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
 
-    stage_names = (f"{ev_code}-holding_slide_16x9.png", f"{ev_code}-led_main_8x4.png")
+    holding_name = f"{ev_code}-holding_slide_16x9.png"
+    led_name = f"{ev_code}-led_main_8x4.png"
+
+    def _probe_stage_dir(
+        cand_root: Path,
+    ) -> tuple[tuple[Path, bytes] | None, tuple[Path, bytes] | None, PermissionError | None]:
+        cand_png = cand_root / "png"
+        found_holding: tuple[Path, bytes] | None = None
+        found_led: tuple[Path, bytes] | None = None
+        first_err: PermissionError | None = None
+        for slot, fname in (("holding", holding_name), ("led", led_name)):
+            fpath = cand_png / fname
+            if not fpath.is_file():
+                continue
+            try:
+                res = kv_engine.load_verified_intermediate_png(
+                    cand_root, fpath, approved_fp, strict_on_stale=True
+                )
+                if res is not None:
+                    if slot == "holding":
+                        found_holding = res
+                    else:
+                        found_led = res
+            except PermissionError as err:
+                if first_err is None:
+                    first_err = err
+        return found_holding, found_led, first_err
+
+    holding_art: tuple[Path, bytes] | None = None
+    led_art: tuple[Path, bytes] | None = None
     if kv_variant == "auto":
         allowed = kv_engine.allowed_kv_variants(event)
         candidates = [project_dir / "output" / "adapt"] + [
@@ -392,23 +421,14 @@ def generate_pitch_package(
         selected_root: Path | None = None
         last_stale_err: PermissionError | None = None
         for cand_root in candidates:
-            cand_png = cand_root / "png"
-            found_valid = False
-            for fname in stage_names:
-                fpath = cand_png / fname
-                if not fpath.is_file():
-                    continue
-                try:
-                    res = kv_engine.load_verified_intermediate_png(cand_root, fpath, approved_fp, strict_on_stale=True)
-                    if res is not None:
-                        found_valid = True
-                        break
-                except PermissionError as err:
-                    if last_stale_err is None:
-                        last_stale_err = err
-            if found_valid:
+            h_art, l_art, cand_err = _probe_stage_dir(cand_root)
+            if h_art is not None or l_art is not None:
                 selected_root = cand_root
+                holding_art = h_art
+                led_art = l_art
                 break
+            if cand_err is not None and last_stale_err is None:
+                last_stale_err = cand_err
 
         if selected_root is None:
             if last_stale_err is not None:
@@ -422,27 +442,30 @@ def generate_pitch_package(
     else:
         adapt_root = project_dir / "output" / f"adapt-{kv_variant}"
         pitch_dir = project_dir / "output" / f"pitch-{kv_variant}"
+        holding_art, led_art, stage_err = _probe_stage_dir(adapt_root)
+        if holding_art is None and led_art is None:
+            if stage_err is not None:
+                raise stage_err
+            raise FileNotFoundError(
+                f"[PITCH THIẾU ĐẦU VÀO] Không tìm thấy ảnh sân khấu (holding_slide_16x9 hoặc led_main_8x4) hợp lệ tại `{adapt_root}` "
+                f"cho mã KV `{approved_fp[:12]}`. Hãy chạy `eda adapt <project_dir> --kv-variant {kv_variant}` trước khi chạy `eda pitch`."
+            )
 
     adapt_png = adapt_root / "png"
-
-    def _adapt_art(filename: str) -> tuple[Path, bytes] | None:
-        return kv_engine.load_verified_intermediate_png(adapt_root, adapt_png / filename, approved_fp, strict_on_stale=True)
-
-    led_art = _adapt_art(f"{ev_code}-led_main_8x4.png")
-    holding_art = _adapt_art(f"{ev_code}-holding_slide_16x9.png")
     stage_art = holding_art or led_art
-    if stage_art is None:
-        vflag = f" --kv-variant {kv_variant}" if kv_variant != "auto" else ""
-        raise FileNotFoundError(
-            f"[PITCH THIẾU ĐẦU VÀO] Không tìm thấy ảnh sân khấu (holding_slide_16x9 hoặc led_main_8x4) hợp lệ tại `{adapt_root}` "
-            f"cho mã KV `{approved_fp[:12]}`. Hãy chạy `eda adapt <project_dir>{vflag}` trước khi chạy `eda pitch`."
+
+    # Các ấn phẩm phụ trợ trong cùng thư mục adapt chỉ được nạp khi khớp manifest của KV đang duyệt;
+    # bỏ qua an toàn các tệp cũ còn sót lại sau khi người dùng chỉ xuất lại 1 preset sân khấu.
+    def _optional_adapt_art(filename: str) -> tuple[Path, bytes] | None:
+        return kv_engine.load_verified_intermediate_png(
+            adapt_root, adapt_png / filename, approved_fp, strict_on_stale=False
         )
 
     pitch_dir.mkdir(parents=True, exist_ok=True)
-    backdrop_art = _adapt_art(f"{ev_code}-backdrop_4x2_5.png")
-    standee_art = _adapt_art(f"{ev_code}-standee_x_60x160.png")
-    inv_art = _adapt_art(f"{ev_code}-invitation_a5_land.png")
-    hash_art = _adapt_art(f"{ev_code}-hashtag_handheld.png")
+    backdrop_art = _optional_adapt_art(f"{ev_code}-backdrop_4x2_5.png")
+    standee_art = _optional_adapt_art(f"{ev_code}-standee_x_60x160.png")
+    inv_art = _optional_adapt_art(f"{ev_code}-invitation_a5_land.png")
+    hash_art = _optional_adapt_art(f"{ev_code}-hashtag_handheld.png")
 
     # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp và dùng trực tiếp bytes đã xác thực
     badge_root = project_dir / "output" / "vdp-badge_vip_9x13"
@@ -521,7 +544,7 @@ def generate_pitch_package(
             (stage_stage, stage_out_bytes) if stage_out_bytes is not None else None,
             (lobby_stage, lobby_out_bytes) if lobby_out_bytes is not None else None,
             (posm_stage, posm_out_bytes),
-            led_art,
+            led_art or holding_art,
             deck_stage,
         )
 
