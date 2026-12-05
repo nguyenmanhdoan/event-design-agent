@@ -2,6 +2,14 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.2] - 2026-12-05
+
+### Fixed
+* **Chỉ truyền sang Gate 2 đúng các trường và tài sản đã được công thức fingerprint xác thực (`engine/kv_engine.py`):** Khi kiểm tra snapshot `v1` (`v2.2.4`), hệ thống loại bỏ hoàn toàn các trường/ảnh Gala & Slogan không nằm trong phạm vi băm `v1` trước khi cấp cho Gate 2; khi kiểm tra snapshot `v2.3.0`, loại bỏ `gala_presets` không nằm trong phạm vi băm `v2.3.0`.
+* **Tương thích đủ 3 công thức fingerprint của các bản đã phát hành (`engine/kv_engine.py`):** Hỗ trợ kiểm chứng theo đúng công thức `v1` (`v2.2.4`), `v230` (`v2.3.0`, không có `gala_presets`) và `v2` (`v2.3.1+`, có `gala_presets`) để nâng cấp từ `v2.2.4` hay `v2.3.0` không làm mất hiệu lực phê duyệt hợp lệ.
+* **Hỗ trợ `--kv-variant` và báo thiếu đầu vào sân khấu trong `eda pitch` (`engine/mockup3d.py`, `engine/eda.py`):** Cho phép `eda pitch` đọc đúng thư mục `output/adapt-gala` / `output/adapt-master` theo `--kv-variant` (và tự phát hiện khi `auto` nếu `output/adapt` chưa có ảnh sân khấu), đồng thời báo lỗi rõ (`FileNotFoundError`) thay vì im lặng bỏ trống mockup sân khấu.
+* **Gộp toàn bộ ảnh và `event.json` vào cùng giao dịch `publish_files_transactional` trong `kv set` (`engine/kv_engine.py`):** Nếu `event.json` bị khóa hoặc lỗi ghi, toàn bộ ảnh đã thay trong `assets/` được hoàn tác tự động về nguyên trạng cũ.
+
 ## [2.3.1] - 2026-12-05
 
 ### Fixed

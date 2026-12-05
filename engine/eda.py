@@ -504,15 +504,24 @@ def cmd_gate1(args: list[str]) -> int:
 
 def cmd_pitch(args: list[str]) -> int:
     if not args:
-        print("Dùng: eda pitch <project_dir> [--stage-bg <ảnh_sân_khấu>] [--lobby-bg <ảnh_sảnh>]")
+        print("Dùng: eda pitch <project_dir> [--stage-bg <ảnh_sân_khấu>] [--lobby-bg <ảnh_sảnh>] [--kv-variant auto|master|gala]")
         return 1
     pdir = Path(args[0]).resolve()
     stage_arg = _opt(args, "--stage-bg")
     lobby_arg = _opt(args, "--lobby-bg")
+    kv_variant = (_opt(args, "--kv-variant", "auto") or "auto").strip().lower()
     stage_bg = Path(stage_arg).resolve() if stage_arg else None
     lobby_bg = Path(lobby_arg).resolve() if lobby_arg else None
     try:
-        res = mockup3d.generate_pitch_package(pdir, stage_bg_path=stage_bg, lobby_bg_path=lobby_bg)
+        res = mockup3d.generate_pitch_package(
+            pdir,
+            stage_bg_path=stage_bg,
+            lobby_bg_path=lobby_bg,
+            kv_variant=kv_variant,
+        )
+    except (ValueError, FileNotFoundError) as e:
+        print(f"[ERROR] {e}")
+        return 1
     except PermissionError as e:
         print(str(e))
         return 2

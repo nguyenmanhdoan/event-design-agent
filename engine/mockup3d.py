@@ -374,16 +374,33 @@ def generate_pitch_package(
     lobby_bg_path: Path | None = None,
     stage_quad: list[tuple[float, float]] | None = None,
     backdrop_quad: list[tuple[float, float]] | None = None,
+    kv_variant: str = "auto",
 ) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
     event, approved_bundle = kv_engine.materialize_approved_event(project_dir, event)
+    kv_variant = kv_engine.enforce_kv_variant_allowed(event, kv_variant)
     approved_fp = approved_bundle["fingerprint"]
     ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
-    adapt_root = project_dir / "output" / "adapt"
+
+    stage_names = (f"{ev_code}-holding_slide_16x9.png", f"{ev_code}-led_main_8x4.png")
+    if kv_variant == "auto":
+        adapt_root = project_dir / "output" / "adapt"
+        default_has_stage = any((adapt_root / "png" / n).is_file() for n in stage_names)
+        if not default_has_stage:
+            allowed = kv_engine.allowed_kv_variants(event)
+            fallback_order = [v for v in ("gala", "master") if v in allowed]
+            for cand_v in fallback_order:
+                cand_root = project_dir / "output" / f"adapt-{cand_v}"
+                if any((cand_root / "png" / n).is_file() for n in stage_names):
+                    adapt_root = cand_root
+                    break
+        pitch_dir = project_dir / "output" / "pitch"
+    else:
+        adapt_root = project_dir / "output" / f"adapt-{kv_variant}"
+        pitch_dir = project_dir / "output" / f"pitch-{kv_variant}"
+
     adapt_png = adapt_root / "png"
-    pitch_dir = project_dir / "output" / "pitch"
-    pitch_dir.mkdir(parents=True, exist_ok=True)
 
     def _adapt_art(filename: str) -> tuple[Path, bytes] | None:
         return kv_engine.load_verified_intermediate_png(adapt_root, adapt_png / filename, approved_fp, strict_on_stale=True)
@@ -391,6 +408,14 @@ def generate_pitch_package(
     led_art = _adapt_art(f"{ev_code}-led_main_8x4.png")
     holding_art = _adapt_art(f"{ev_code}-holding_slide_16x9.png")
     stage_art = holding_art or led_art
+    if stage_art is None:
+        vflag = f" --kv-variant {kv_variant}" if kv_variant != "auto" else ""
+        raise FileNotFoundError(
+            f"[PITCH THIẾU ĐẦU VÀO] Không tìm thấy ảnh sân khấu (holding_slide_16x9 hoặc led_main_8x4) hợp lệ tại `{adapt_root}` "
+            f"cho mã KV `{approved_fp[:12]}`. Hãy chạy `eda adapt <project_dir>{vflag}` trước khi chạy `eda pitch`."
+        )
+
+    pitch_dir.mkdir(parents=True, exist_ok=True)
     backdrop_art = _adapt_art(f"{ev_code}-backdrop_4x2_5.png")
     standee_art = _adapt_art(f"{ev_code}-standee_x_60x160.png")
     inv_art = _adapt_art(f"{ev_code}-invitation_a5_land.png")

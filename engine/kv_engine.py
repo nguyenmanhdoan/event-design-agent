@@ -364,12 +364,14 @@ def _has_v23_variant_fields(identity: dict) -> bool:
 def compute_kv_fingerprint_from_identity(
     identity: dict,
     asset_bytes: dict[str, bytes | None],
-    schema: str | None = None,
+    formula: str | None = None,
 ) -> str:
-    """Compute SHA-256 fingerprint from an identity payload and exact in-memory asset bytes.
+    """Compute SHA-256 fingerprint using the exact formula for a snapshot version.
 
-    Preserves 100% hash compatibility with v2.2.4 (`gate1-snapshot-v1`) snapshots when no v2.3+
-    variant/lockup fields are configured or when verifying a `gate1-snapshot-v1` manifest.
+    Supported `formula` values:
+    - `"v1"` (v2.2.4): base Gate 1 Slide 01-02 fields only.
+    - `"v230"` (v2.3.0): base fields + slogan/gala lockup, gala_title, kv_variant_mode (no gala_presets).
+    - `"v2"` (v2.3.1+): all v2.3.0 fields + gala_presets.
     """
     payload = {
         "theme": identity["theme"],
@@ -394,10 +396,11 @@ def compute_kv_fingerprint_from_identity(
         "venue_photo": identity["venue_photo"],
         "venue_photo_sha256": _sha256_raw_bytes(identity["venue_photo"], asset_bytes.get("venue_photo")),
     }
-    include_v23 = (schema == "gate1-snapshot-v2") or (schema != "gate1-snapshot-v1" and _has_v23_variant_fields(identity))
-    if include_v23:
-        raw_gp = identity.get("gala_presets")
-        gp_norm = sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
+    mode = formula
+    if mode is None:
+        mode = "v2" if _has_v23_variant_fields(identity) else "v1"
+
+    if mode in ("v230", "v2"):
         payload.update({
             "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
             "slogan_lockup_sha256": _sha256_raw_bytes(identity.get("slogan_lockup_image"), asset_bytes.get("slogan_lockup_image")),
@@ -405,8 +408,12 @@ def compute_kv_fingerprint_from_identity(
             "gala_lockup_sha256": _sha256_raw_bytes(identity.get("gala_lockup_image"), asset_bytes.get("gala_lockup_image")),
             "gala_title": identity.get("gala_title") or "",
             "kv_variant_mode": identity.get("kv_variant_mode") or "",
-            "gala_presets": gp_norm,
         })
+    if mode == "v2":
+        raw_gp = identity.get("gala_presets")
+        gp_norm = sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
+        payload["gala_presets"] = gp_norm
+
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
@@ -588,19 +595,54 @@ def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_finger
             loaded_paths[key] = None
 
     snap_schema = (manifest.get("schema") or "gate1-snapshot-v1").strip()
-    computed_fp = compute_kv_fingerprint_from_identity(identity, loaded_bytes, schema=snap_schema)
-    if computed_fp.lower() != expected_fingerprint.strip().lower():
+    expected_low = expected_fingerprint.strip().lower()
+
+    # Thử đúng các công thức fingerprint hợp lệ theo schema để tương thích cả v2.2.4 (v1), v2.3.0 (v230) và v2.3.1+ (v2)
+    candidate_formulas = ("v2",) if snap_schema == "gate1-snapshot-v2" else ("v1", "v230")
+    matched_formula: str | None = None
+    computed_fp = ""
+    for fm in candidate_formulas:
+        cand_fp = compute_kv_fingerprint_from_identity(identity, loaded_bytes, formula=fm)
+        computed_fp = cand_fp
+        if cand_fp.lower() == expected_low:
+            matched_formula = fm
+            break
+
+    if matched_formula is None:
         raise PermissionError(
             f"[GATE 1 CHẶN] Snapshot tại `{snapshot_ref}` bị sai lệch dấu vân tay "
             f"(`{computed_fp[:12]}` != `{expected_fingerprint[:12]}`). Hãy xuất lại `eda gate1` và duyệt mới."
         )
 
+    # CHỈ chuyển sang Gate 2 đúng các trường & tài sản đã được công thức fingerprint khớp xác thực
+    verified_identity = copy.deepcopy(identity)
+    verified_bytes = dict(loaded_bytes)
+    verified_paths = dict(loaded_paths)
+    if matched_formula == "v1":
+        verified_identity["slogan_lockup_image"] = ""
+        verified_identity["gala_lockup_image"] = ""
+        verified_identity["gala_title"] = ""
+        verified_identity["kv_variant_mode"] = ""
+        verified_identity["gala_presets"] = []
+        verified_bytes["slogan_lockup_image"] = None
+        verified_bytes["gala_lockup_image"] = None
+        verified_paths["slogan_lockup_image"] = None
+        verified_paths["gala_lockup_image"] = None
+    elif matched_formula == "v230":
+        verified_identity["gala_presets"] = []
+    else:
+        raw_gp = verified_identity.get("gala_presets")
+        verified_identity["gala_presets"] = (
+            sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
+        )
+
     return {
         "snapshot_dir": str(snap_dir),
         "manifest": manifest,
-        "identity": identity,
-        "asset_bytes": loaded_bytes,
-        "asset_paths": loaded_paths,
+        "verified_formula": matched_formula,
+        "identity": verified_identity,
+        "asset_bytes": verified_bytes,
+        "asset_paths": verified_paths,
         "fingerprint": computed_fp,
     }
 
@@ -1012,8 +1054,7 @@ def apply_kv_assets(
         stage_dir = assets_dir / f".kv-set-stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         staged_moves: list[tuple[Path, Path]] = []
         try:
-            if resolved_copies:
-                stage_dir.mkdir(parents=True, exist_ok=True)
+            stage_dir.mkdir(parents=True, exist_ok=True)
             for field_key, section, src, stem in resolved_copies:
                 dst_name = f"{stem}{src.suffix.lower() or '.png'}"
                 dst = (assets_dir / dst_name).resolve()
@@ -1025,48 +1066,50 @@ def apply_kv_assets(
                 target_dict[field_key] = f"assets/{dst.name}"
                 changed_fields.append(field_key)
 
-            if staged_moves:
-                publish_files_transactional(staged_moves)
+            if gala_title is not None:
+                kv["gala_title"] = gala_title.strip()
+                changed_fields.append("gala_title")
+            if mode_norm is not None:
+                kv["kv_variant_mode"] = mode_norm
+                changed_fields.append("kv_variant_mode")
+            if overlay is not None:
+                kv["overlay"] = overlay
+                changed_fields.append("overlay")
+
+            invalidated = False
+            if changed_fields:
+                cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
+                was_approved = cur.get("approved") is True
+                cur["approved"] = False
+                cur["approved_fingerprint"] = None
+                cur["approved_snapshot_dir"] = None
+                if was_approved:
+                    invalidated = True
+                    ver = int(cur.get("version", 1))
+                    history = list(cur.get("history") or [])
+                    reason = f"Tự động hủy duyệt do cập nhật tài sản KV ({', '.join(changed_fields)})"
+                    history.append({
+                        "version": ver,
+                        "status": "INVALIDATED",
+                        "note": reason,
+                        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    })
+                    cur["version"] = ver + 1
+                    cur["last_gate1_fingerprint"] = None
+                    cur["gate1_exports"] = {}
+                    cur["note"] = reason
+                    cur["history"] = history
+                event["kv_approval"] = cur
+
+            # Đưa cả ảnh lẫn event.json vào CÙNG một giao dịch publish_files_transactional để hoàn tác toàn bộ khi lỗi
+            staged_cfg = stage_dir / "event.json"
+            staged_cfg.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
+            staged_moves.append((staged_cfg, cfg_path))
+            publish_files_transactional(staged_moves)
         finally:
             if stage_dir.exists():
                 shutil.rmtree(stage_dir, ignore_errors=True)
 
-        if gala_title is not None:
-            kv["gala_title"] = gala_title.strip()
-            changed_fields.append("gala_title")
-        if mode_norm is not None:
-            kv["kv_variant_mode"] = mode_norm
-            changed_fields.append("kv_variant_mode")
-        if overlay is not None:
-            kv["overlay"] = overlay
-            changed_fields.append("overlay")
-
-        invalidated = False
-        if changed_fields:
-            cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
-            was_approved = cur.get("approved") is True
-            cur["approved"] = False
-            cur["approved_fingerprint"] = None
-            cur["approved_snapshot_dir"] = None
-            if was_approved:
-                invalidated = True
-                ver = int(cur.get("version", 1))
-                history = list(cur.get("history") or [])
-                reason = f"Tự động hủy duyệt do cập nhật tài sản KV ({', '.join(changed_fields)})"
-                history.append({
-                    "version": ver,
-                    "status": "INVALIDATED",
-                    "note": reason,
-                    "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                })
-                cur["version"] = ver + 1
-                cur["last_gate1_fingerprint"] = None
-                cur["gate1_exports"] = {}
-                cur["note"] = reason
-                cur["history"] = history
-            event["kv_approval"] = cur
-
-        _atomic_write_json(cfg_path, event)
         return {
             "master_kv": kv,
             "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)},
