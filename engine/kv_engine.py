@@ -319,6 +319,8 @@ def build_gate1_identity_payload(event: dict) -> dict:
     kv = event.get("master_kv") or {}
     untra = event.get("untra_proposal") or {}
     theme = composer.resolve_theme(event)
+    raw_gp = kv.get("gala_presets")
+    gala_presets = sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
     return {
         "theme": {
             "primary": theme.get("primary") or "",
@@ -342,14 +344,33 @@ def build_gate1_identity_payload(event: dict) -> dict:
         "gala_lockup_image": kv.get("gala_lockup_image") or "",
         "gala_title": kv.get("gala_title") or "",
         "kv_variant_mode": kv.get("kv_variant_mode") or "",
+        "gala_presets": gala_presets,
         "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
         "milestone_logo_image": untra.get("milestone_logo_image") or "",
         "venue_photo": untra.get("venue_photo") or "",
     }
 
 
-def compute_kv_fingerprint_from_identity(identity: dict, asset_bytes: dict[str, bytes | None]) -> str:
-    """Compute SHA-256 fingerprint from an identity payload and exact in-memory asset bytes."""
+def _has_v23_variant_fields(identity: dict) -> bool:
+    return bool(
+        (identity.get("slogan_lockup_image") or "")
+        or (identity.get("gala_lockup_image") or "")
+        or (identity.get("gala_title") or "")
+        or (identity.get("kv_variant_mode") or "")
+        or (identity.get("gala_presets") or [])
+    )
+
+
+def compute_kv_fingerprint_from_identity(
+    identity: dict,
+    asset_bytes: dict[str, bytes | None],
+    schema: str | None = None,
+) -> str:
+    """Compute SHA-256 fingerprint from an identity payload and exact in-memory asset bytes.
+
+    Preserves 100% hash compatibility with v2.2.4 (`gate1-snapshot-v1`) snapshots when no v2.3+
+    variant/lockup fields are configured or when verifying a `gate1-snapshot-v1` manifest.
+    """
     payload = {
         "theme": identity["theme"],
         "brand_name": identity["brand_name"],
@@ -367,18 +388,25 @@ def compute_kv_fingerprint_from_identity(identity: dict, asset_bytes: dict[str, 
         "background_sha256": _sha256_raw_bytes(identity["background_image"], asset_bytes.get("background_image")),
         "lockup_image": identity["lockup_image"],
         "lockup_sha256": _sha256_raw_bytes(identity["lockup_image"], asset_bytes.get("lockup_image")),
-        "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
-        "slogan_lockup_sha256": _sha256_raw_bytes(identity.get("slogan_lockup_image"), asset_bytes.get("slogan_lockup_image")),
-        "gala_lockup_image": identity.get("gala_lockup_image") or "",
-        "gala_lockup_sha256": _sha256_raw_bytes(identity.get("gala_lockup_image"), asset_bytes.get("gala_lockup_image")),
-        "gala_title": identity.get("gala_title") or "",
-        "kv_variant_mode": identity.get("kv_variant_mode") or "",
         "overlay": identity["overlay"],
         "milestone_logo_image": identity["milestone_logo_image"],
         "milestone_logo_sha256": _sha256_raw_bytes(identity["milestone_logo_image"], asset_bytes.get("milestone_logo_image")),
         "venue_photo": identity["venue_photo"],
         "venue_photo_sha256": _sha256_raw_bytes(identity["venue_photo"], asset_bytes.get("venue_photo")),
     }
+    include_v23 = (schema == "gate1-snapshot-v2") or (schema != "gate1-snapshot-v1" and _has_v23_variant_fields(identity))
+    if include_v23:
+        raw_gp = identity.get("gala_presets")
+        gp_norm = sorted({str(x).strip() for x in raw_gp if str(x).strip()}) if isinstance(raw_gp, list) else []
+        payload.update({
+            "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
+            "slogan_lockup_sha256": _sha256_raw_bytes(identity.get("slogan_lockup_image"), asset_bytes.get("slogan_lockup_image")),
+            "gala_lockup_image": identity.get("gala_lockup_image") or "",
+            "gala_lockup_sha256": _sha256_raw_bytes(identity.get("gala_lockup_image"), asset_bytes.get("gala_lockup_image")),
+            "gala_title": identity.get("gala_title") or "",
+            "kv_variant_mode": identity.get("kv_variant_mode") or "",
+            "gala_presets": gp_norm,
+        })
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
@@ -418,18 +446,22 @@ def compute_kv_fingerprint(
         "background_sha256": _hash_asset("background_image", identity["background_image"]),
         "lockup_image": identity["lockup_image"],
         "lockup_sha256": _hash_asset("lockup_image", identity["lockup_image"]),
-        "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
-        "slogan_lockup_sha256": _hash_asset("slogan_lockup_image", identity.get("slogan_lockup_image")),
-        "gala_lockup_image": identity.get("gala_lockup_image") or "",
-        "gala_lockup_sha256": _hash_asset("gala_lockup_image", identity.get("gala_lockup_image")),
-        "gala_title": identity.get("gala_title") or "",
-        "kv_variant_mode": identity.get("kv_variant_mode") or "",
         "overlay": identity["overlay"],
         "milestone_logo_image": identity["milestone_logo_image"],
         "milestone_logo_sha256": _hash_asset("milestone_logo_image", identity["milestone_logo_image"]),
         "venue_photo": identity["venue_photo"],
         "venue_photo_sha256": _hash_asset("venue_photo", identity["venue_photo"]),
     }
+    if _has_v23_variant_fields(identity):
+        payload.update({
+            "slogan_lockup_image": identity.get("slogan_lockup_image") or "",
+            "slogan_lockup_sha256": _hash_asset("slogan_lockup_image", identity.get("slogan_lockup_image")),
+            "gala_lockup_image": identity.get("gala_lockup_image") or "",
+            "gala_lockup_sha256": _hash_asset("gala_lockup_image", identity.get("gala_lockup_image")),
+            "gala_title": identity.get("gala_title") or "",
+            "kv_variant_mode": identity.get("kv_variant_mode") or "",
+            "gala_presets": identity.get("gala_presets") or [],
+        })
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
@@ -465,8 +497,9 @@ def write_gate1_snapshot(
         else:
             saved_files[key] = ""
 
+    snap_schema = "gate1-snapshot-v2" if _has_v23_variant_fields(identity) else "gate1-snapshot-v1"
     manifest = {
-        "schema": "gate1-snapshot-v1",
+        "schema": snap_schema,
         "version": version,
         "cycle_version": cycle_version,
         "fingerprint": fingerprint,
@@ -554,7 +587,8 @@ def load_verified_snapshot(project_dir: Path, snapshot_ref: str, expected_finger
             loaded_bytes[key] = None
             loaded_paths[key] = None
 
-    computed_fp = compute_kv_fingerprint_from_identity(identity, loaded_bytes)
+    snap_schema = (manifest.get("schema") or "gate1-snapshot-v1").strip()
+    computed_fp = compute_kv_fingerprint_from_identity(identity, loaded_bytes, schema=snap_schema)
     if computed_fp.lower() != expected_fingerprint.strip().lower():
         raise PermissionError(
             f"[GATE 1 CHẶN] Snapshot tại `{snapshot_ref}` bị sai lệch dấu vân tay "
@@ -792,8 +826,40 @@ def verify_intermediate_png(
     return res[0] if res else None
 
 
+def allowed_kv_variants(event: dict) -> set[str]:
+    """Return the exact set of KV variants (`master`, `gala`) presented and approved at Gate 1."""
+    kv = event.get("master_kv") or {}
+    mode = (kv.get("kv_variant_mode") or "").strip().lower()
+    if mode == "master_only":
+        return {"master"}
+    if mode == "gala_only":
+        return {"gala"}
+    has_gala_cfg = bool(kv.get("gala_lockup_image")) or bool((kv.get("gala_title") or "").strip())
+    if mode == "both" or has_gala_cfg:
+        return {"master", "gala"}
+    return {"master"}
+
+
+def enforce_kv_variant_allowed(event: dict, kv_variant: str) -> str:
+    """Validate that an explicit `--kv-variant` request was presented and approved at Gate 1."""
+    v = (kv_variant or "auto").strip().lower()
+    if v not in ("auto", "master", "gala"):
+        raise ValueError("`--kv-variant` chỉ nhận: auto, master, gala")
+    if v == "auto":
+        return "auto"
+    allowed = allowed_kv_variants(event)
+    if v not in allowed:
+        allowed_txt = ", ".join(sorted(allowed))
+        raise PermissionError(
+            f"[GATE 2 CHẶN] Biến thể `{v}` chưa được trình duyệt tại Gate 1 "
+            f"(bản đã duyệt chỉ cho phép: {allowed_txt}). "
+            "Hãy cấu hình `--mode both` (hoặc `--mode gala_only`), xuất lại `eda gate1` và duyệt mới trước khi xuất biến thể này."
+        )
+    return v
+
+
 def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, dict]:
-    """Return a copy of `event` whose identity/KV/logo/theme fields and verified asset data URIs come strictly from memory."""
+    """Return a copy of `event` whose identity/KV/logo/theme/gala_presets fields and verified asset data URIs come strictly from memory."""
     bundle = load_verified_approved_snapshot(project_dir, event)
     ident = bundle["identity"]
     paths = bundle["asset_paths"]
@@ -823,6 +889,8 @@ def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, di
     )
     kv["gala_title"] = ident.get("gala_title") or ""
     kv["kv_variant_mode"] = ident.get("kv_variant_mode") or ""
+    # Khóa cứng gala_presets từ snapshot đã duyệt để tránh đổi ấn phẩm sang Gala sau khi duyệt
+    kv["gala_presets"] = list(ident.get("gala_presets") or [])
     kv["overlay"] = ident["overlay"]
 
     untra["milestone_badge"] = ident["milestone_badge"]
@@ -909,6 +977,29 @@ def apply_kv_assets(
     venue_photo_path: str | None = None,
     overlay: str | None = None,
 ) -> dict:
+    # Pha 1: Xác thực TOÀN BỘ tùy chọn và tệp nguồn TRƯỚC khi sao chép hay ghi đè bất kỳ tệp nào
+    mode_norm: str | None = None
+    if kv_variant_mode is not None:
+        mode_norm = kv_variant_mode.strip().lower()
+        if mode_norm not in ("", "master_only", "both", "gala_only"):
+            raise ValueError("`--mode` chỉ nhận: master_only, both, gala_only")
+
+    file_specs = [
+        ("background_image", "master_kv", bg_path, "kv-bg"),
+        ("lockup_image", "master_kv", lockup_path, "kv-lockup"),
+        ("slogan_lockup_image", "master_kv", slogan_lockup_path, "kv-slogan-lockup"),
+        ("gala_lockup_image", "master_kv", gala_lockup_path, "kv-gala-lockup"),
+        ("milestone_logo_image", "untra_proposal", milestone_logo_path, "milestone-logo"),
+        ("venue_photo", "untra_proposal", venue_photo_path, "venue-real-hall"),
+    ]
+    resolved_copies: list[tuple[str, str, Path, str]] = []
+    for field_key, section, raw_path, stem in file_specs:
+        if raw_path:
+            src = Path(raw_path).expanduser().resolve()
+            if not src.is_file():
+                raise FileNotFoundError(f"Không tìm thấy file ảnh: {src}")
+            resolved_copies.append((field_key, section, src, stem))
+
     cfg_path = project_dir / "event.json"
     with project_lock(project_dir):
         event = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -917,43 +1008,35 @@ def apply_kv_assets(
         kv = event.setdefault("master_kv", {})
         untra = event.setdefault("untra_proposal", {})
 
-        def _copy_in(src_str: str, target_stem: str) -> str:
-            src = Path(src_str).expanduser().resolve()
-            if not src.exists():
-                raise FileNotFoundError(f"Không tìm thấy file ảnh: {src}")
-            dst = (assets_dir / f"{target_stem}{src.suffix.lower() or '.png'}").resolve()
-            if src != dst:
-                shutil.copy2(src, dst)
-            return f"assets/{dst.name}"
-
         changed_fields: list[str] = []
-        if bg_path:
-            kv["background_image"] = _copy_in(bg_path, "kv-bg")
-            changed_fields.append("background_image")
-        if lockup_path:
-            kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
-            changed_fields.append("lockup_image")
-        if slogan_lockup_path:
-            kv["slogan_lockup_image"] = _copy_in(slogan_lockup_path, "kv-slogan-lockup")
-            changed_fields.append("slogan_lockup_image")
-        if gala_lockup_path:
-            kv["gala_lockup_image"] = _copy_in(gala_lockup_path, "kv-gala-lockup")
-            changed_fields.append("gala_lockup_image")
+        stage_dir = assets_dir / f".kv-set-stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        staged_moves: list[tuple[Path, Path]] = []
+        try:
+            if resolved_copies:
+                stage_dir.mkdir(parents=True, exist_ok=True)
+            for field_key, section, src, stem in resolved_copies:
+                dst_name = f"{stem}{src.suffix.lower() or '.png'}"
+                dst = (assets_dir / dst_name).resolve()
+                if src != dst:
+                    staged = stage_dir / dst_name
+                    shutil.copy2(src, staged)
+                    staged_moves.append((staged, dst))
+                target_dict = kv if section == "master_kv" else untra
+                target_dict[field_key] = f"assets/{dst.name}"
+                changed_fields.append(field_key)
+
+            if staged_moves:
+                publish_files_transactional(staged_moves)
+        finally:
+            if stage_dir.exists():
+                shutil.rmtree(stage_dir, ignore_errors=True)
+
         if gala_title is not None:
             kv["gala_title"] = gala_title.strip()
             changed_fields.append("gala_title")
-        if kv_variant_mode is not None:
-            mode_norm = kv_variant_mode.strip().lower()
-            if mode_norm not in ("", "master_only", "both", "gala_only"):
-                raise ValueError("`--mode` chỉ nhận: master_only, both, gala_only")
+        if mode_norm is not None:
             kv["kv_variant_mode"] = mode_norm
             changed_fields.append("kv_variant_mode")
-        if milestone_logo_path:
-            untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
-            changed_fields.append("milestone_logo_image")
-        if venue_photo_path:
-            untra["venue_photo"] = _copy_in(venue_photo_path, "venue-real-hall")
-            changed_fields.append("venue_photo")
         if overlay is not None:
             kv["overlay"] = overlay
             changed_fields.append("overlay")

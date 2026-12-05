@@ -175,12 +175,18 @@ def cmd_adapt(args: list[str]) -> int:
     raw_presets = _opt(args, "--presets")
     target_keys = [k.strip() for k in raw_presets.split(",") if k.strip()] if raw_presets else (event.get("deliverables") or presets.DEFAULT_EVENT_PACK)
     want_cmyk = "--cmyk" in args
-    kv_variant = (_opt(args, "--kv-variant", "auto") or "auto").strip().lower()
-    if kv_variant not in ("auto", "master", "gala"):
-        print("[ERROR] `--kv-variant` chỉ nhận: auto, master, gala")
+    try:
+        kv_variant = kv_engine.enforce_kv_variant_allowed(event, _opt(args, "--kv-variant", "auto") or "auto")
+    except ValueError as e:
+        print(f"[ERROR] {e}")
         return 1
+    except PermissionError as e:
+        print(str(e))
+        return 2
 
-    out_root = pdir / "output" / "adapt"
+    # Tách đường dẫn đầu ra theo biến thể khi ép --kv-variant master|gala để không ghi đè đầu ra biến thể khác
+    out_folder_name = "adapt" if kv_variant == "auto" else f"adapt-{kv_variant}"
+    out_root = pdir / "output" / out_folder_name
     png_dir = out_root / "png"
     pdf_dir = out_root / "print-pdf"
     html_dir = out_root / "html"
@@ -295,6 +301,7 @@ def cmd_adapt(args: list[str]) -> int:
             summary = {
                 "event": (event.get("event") or {}).get("name"),
                 "kv_fingerprint": approved_bundle["fingerprint"],
+                "kv_variant": kv_variant,
                 "content_lock_hash": lock_hash,
                 "total": len(qa_results),
                 "errors": sum(len(r["errors"]) for r in qa_results),

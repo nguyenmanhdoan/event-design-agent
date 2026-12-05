@@ -226,20 +226,45 @@ DEFAULT_GALA_BANNER_PRESETS = {
 
 
 def should_include_gala_lockup(event: dict, preset_key: str, kv_variant: str = "auto") -> bool:
-    """Decide whether to render Master KV (KV + Slogan) or Gala Banner KV (KV + Slogan + Gala Dinner)."""
+    """Decide whether to render Master KV (KV + Slogan) or Gala Banner KV (KV + Slogan + Gala Dinner).
+
+    Enforces that explicit `--kv-variant` overrides cannot emit a variant that was not approved at Gate 1.
+    """
     v = (kv_variant or "auto").strip().lower()
-    if v == "master":
-        return False
-    if v == "gala":
-        return True
+    if v not in ("auto", "master", "gala"):
+        raise ValueError("`kv_variant` chỉ nhận: auto, master, gala")
+
     kv = event.get("master_kv") or {}
     mode = (kv.get("kv_variant_mode") or "").strip().lower()
+    has_gala_cfg = bool(kv.get("gala_lockup_image")) or bool((kv.get("gala_title") or "").strip())
+
+    if mode == "master_only":
+        allowed = {"master"}
+    elif mode == "gala_only":
+        allowed = {"gala"}
+    elif mode == "both" or has_gala_cfg:
+        allowed = {"master", "gala"}
+    else:
+        allowed = {"master"}
+
+    if v == "master":
+        if "master" not in allowed:
+            raise PermissionError(
+                "[GATE 2 CHẶN] Biến thể `master` chưa được trình duyệt tại Gate 1 (chế độ đã duyệt chỉ cho phép: gala)."
+            )
+        return False
+    if v == "gala":
+        if "gala" not in allowed:
+            raise PermissionError(
+                "[GATE 2 CHẶN] Biến thể `gala` chưa được trình duyệt tại Gate 1 (chế độ đã duyệt chỉ cho phép: master)."
+            )
+        return True
+
     if mode == "master_only":
         return False
     if mode == "gala_only":
         return True
-    has_gala_cfg = (mode == "both") or bool(kv.get("gala_lockup_image")) or bool((kv.get("gala_title") or "").strip())
-    if not has_gala_cfg:
+    if not (mode == "both" or has_gala_cfg):
         return False
     custom_presets = kv.get("gala_presets")
     gala_set = set(custom_presets) if isinstance(custom_presets, list) and custom_presets else DEFAULT_GALA_BANNER_PRESETS

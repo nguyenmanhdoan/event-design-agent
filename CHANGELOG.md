@@ -2,6 +2,16 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.1] - 2026-12-05
+
+### Fixed
+* **Giới hạn `--kv-variant` theo đúng biến thể đã duyệt ở Gate 1 & tách thư mục đầu ra (`engine/kv_engine.py`, `engine/composer.py`, `engine/eda.py`):**
+  * Bổ sung `allowed_kv_variants` / `enforce_kv_variant_allowed` và kiểm tra trực tiếp trong `composer.should_include_gala_lockup`: chặn (`ExitCode=2`) lệnh xuất `gala` khi bản duyệt là `master_only` (hoặc chưa cấu hình Gala) và chặn xuất `master` khi bản duyệt là `gala_only`.
+  * Tách thư mục đầu ra khi ép biến thể (`output/adapt-master/`, `output/adapt-gala/`) để không ghi đè chéo đầu ra biến thể khác khi dùng cùng preset.
+* **Tương thích ngược 100% với hồ sơ đã duyệt từ `v2.2.4` (`engine/kv_engine.py`):** Phân biệt phiên bản schema `gate1-snapshot-v1` (v2.2.4) và `gate1-snapshot-v2` (khi có cấu hình Slogan/Gala/preset mới), chỉ đưa các trường v2.3 vào payload băm khi đang dùng v2.3 để không làm mất hiệu lực các bản duyệt hợp lệ từ `v2.2.4`.
+* **Khóa cứng `gala_presets` trong snapshot đã duyệt & dấu vân tay SHA-256 (`engine/kv_engine.py`):** Lưu danh sách `gala_presets` vào `identity` của snapshot và khôi phục từ snapshot trong `materialize_approved_event` để sửa `event.json` sau khi duyệt không thể đổi ấn phẩm Master sang Banner Gala.
+* **Xác thực toàn bộ tùy chọn & tệp nguồn trước khi sao chép trong `kv set` (`engine/kv_engine.py`):** Kiểm tra hợp lệ `--mode` và sự tồn tại của mọi tệp ảnh trước khi sao chép vào `assets/` (và dùng `publish_files_transactional`), tránh ghi đè ảnh đang dùng khi lệnh báo lỗi.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added
