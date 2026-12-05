@@ -322,6 +322,8 @@ def cmd_kv(args: list[str]) -> int:
             overlay=_opt(rest, "--overlay"),
         )
         print(f"[OK] Đã cập nhật tài nguyên KV vào {pdir / 'event.json'}: {kv}")
+        if kv.get("kv_approval_invalidated"):
+            print("[GATE 1 RESET] Đã tự động hủy trạng thái duyệt KV cũ vì tài sản KV thay đổi. Chạy lại `eda gate1` và `eda kv approve` trước khi xuất deck.")
         return 0
     if sub in ("approve", "reject"):
         note = _opt(rest, "--note", "")

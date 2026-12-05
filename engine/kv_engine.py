@@ -6,8 +6,10 @@ event category and brand palette, and wires approved KV artwork into event.json.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 import composer
@@ -172,6 +174,44 @@ def build_anniversary_logo_prompt(event: dict) -> dict:
     return {"milestone": milestone, "prompt": prompt}
 
 
+def _file_sha256(project_dir: Path, rel_or_abs: str | None) -> str:
+    if not rel_or_abs:
+        return ""
+    p = Path(rel_or_abs)
+    if not p.is_absolute():
+        p = project_dir / p
+    try:
+        resolved = p.resolve()
+        if not resolved.is_file():
+            return f"missing:{rel_or_abs}"
+        h = hashlib.sha256()
+        with resolved.open("rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return f"unreadable:{rel_or_abs}"
+
+
+def compute_kv_fingerprint(project_dir: Path, event: dict) -> str:
+    """Compute a deterministic SHA-256 fingerprint for all Gate 1 KV assets and overlay."""
+    kv = event.get("master_kv") or {}
+    untra = event.get("untra_proposal") or {}
+    payload = {
+        "background_image": kv.get("background_image") or "",
+        "background_sha256": _file_sha256(project_dir, kv.get("background_image")),
+        "lockup_image": kv.get("lockup_image") or "",
+        "lockup_sha256": _file_sha256(project_dir, kv.get("lockup_image")),
+        "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
+        "milestone_logo_image": untra.get("milestone_logo_image") or "",
+        "milestone_logo_sha256": _file_sha256(project_dir, untra.get("milestone_logo_image")),
+        "venue_photo": untra.get("venue_photo") or "",
+        "venue_photo_sha256": _file_sha256(project_dir, untra.get("venue_photo")),
+    }
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def apply_kv_assets(
     project_dir: Path,
     bg_path: str | None = None,
@@ -196,40 +236,82 @@ def apply_kv_assets(
             shutil.copy2(src, dst)
         return f"assets/{dst.name}"
 
+    changed_fields: list[str] = []
     if bg_path:
         kv["background_image"] = _copy_in(bg_path, "kv-bg")
+        changed_fields.append("background_image")
     if lockup_path:
         kv["lockup_image"] = _copy_in(lockup_path, "kv-lockup")
+        changed_fields.append("lockup_image")
     if milestone_logo_path:
         untra["milestone_logo_image"] = _copy_in(milestone_logo_path, "milestone-logo")
+        changed_fields.append("milestone_logo_image")
     if venue_photo_path:
         untra["venue_photo"] = _copy_in(venue_photo_path, "venue-real-hall")
+        changed_fields.append("venue_photo")
     if overlay is not None:
         kv["overlay"] = overlay
+        changed_fields.append("overlay")
+
+    invalidated = False
+    if changed_fields:
+        cur = event.get("kv_approval") or {"approved": False, "version": 1, "note": "", "history": []}
+        was_approved = cur.get("approved") is True
+        cur["approved"] = False
+        cur["approved_fingerprint"] = None
+        if was_approved:
+            invalidated = True
+            ver = int(cur.get("version", 1))
+            history = list(cur.get("history") or [])
+            reason = f"Tự động hủy duyệt do cập nhật tài sản KV ({', '.join(changed_fields)})"
+            history.append({
+                "version": ver,
+                "status": "INVALIDATED",
+                "note": reason,
+                "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            })
+            cur["version"] = ver + 1
+            cur["note"] = reason
+            cur["history"] = history
+        event["kv_approval"] = cur
 
     cfg_path.write_text(json.dumps(event, ensure_ascii=False, indent=2), encoding="utf-8")
-    return {"master_kv": kv, "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)}}
+    return {
+        "master_kv": kv,
+        "untra_proposal_assets": {k: untra.get(k) for k in ("milestone_logo_image", "venue_photo") if untra.get(k)},
+        "kv_approval_invalidated": invalidated,
+        "kv_fingerprint": compute_kv_fingerprint(project_dir, event),
+    }
 
 
-def is_kv_approved(event: dict) -> bool:
-    return (event.get("kv_approval") or {}).get("approved") is True
+def is_kv_approved(event: dict, project_dir: Path | None = None) -> bool:
+    cur = event.get("kv_approval") or {}
+    if cur.get("approved") is not True:
+        return False
+    if project_dir is not None:
+        approved_fp = cur.get("approved_fingerprint")
+        if not approved_fp:
+            return False
+        return approved_fp == compute_kv_fingerprint(project_dir, event)
+    return True
 
 
 def set_kv_decision(project_dir: Path, approved: bool, note: str = "") -> dict:
-    from datetime import datetime
-
     cfg_path = project_dir / "event.json"
     event = json.loads(cfg_path.read_text(encoding="utf-8"))
     cur = event.get("kv_approval") or {"approved": False, "version": 1, "history": []}
     ver = int(cur.get("version", 1))
+    fp = compute_kv_fingerprint(project_dir, event)
     history = list(cur.get("history") or [])
     history.append({
         "version": ver,
         "status": "APPROVED" if approved else "REJECTED",
         "note": note,
+        "fingerprint": fp,
         "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     })
     cur["approved"] = approved
+    cur["approved_fingerprint"] = fp if approved else None
     cur["version"] = ver if approved else ver + 1
     cur["note"] = note
     cur["history"] = history

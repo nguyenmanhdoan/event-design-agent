@@ -2,6 +2,15 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.1.2] - 2026-12-05
+
+### Fixed
+* **Khóa chặt phê duyệt Gate 1 theo dấu vân tay SHA-256 của tài sản KV (`engine/kv_engine.py`, `engine/untra_deck.py`, `engine/eda.py`):**
+  * Tự động hủy trạng thái duyệt (`approved = false`, xóa `approved_fingerprint`, tăng vòng `version` và ghi nhật ký `INVALIDATED`) ngay khi gọi `eda kv set` cập nhật bất kỳ ảnh KV, lockup, logo mốc năm, ảnh sảnh hoặc overlay nào.
+  * Gắn `approved_fingerprint` (SHA-256 nội dung tệp + đường dẫn + overlay) vào `kv_approval` khi `eda kv approve` và đối chiếu trực tiếp trong `is_kv_approved(event, project_dir)` khi chạy `eda untra-deck`, chặn cả trường hợp ghi đè ảnh trực tiếp trên đĩa sau khi đã duyệt.
+* **Bảo toàn môi trường `.venv` khi cập nhật skill (`install-skill.ps1`):** Chuyển `Copy-SkillPayload` sang cập nhật từng tệp/thư mục thuộc bộ skill thay vì xóa toàn bộ thư mục gốc, đồng thời chỉ dọn `__pycache__` trong payload để giữ nguyên `.venv` và dữ liệu cục bộ.
+* **Xác thực đường dẫn workspace và báo lỗi chuẩn khi đồng bộ Antigravity (`install-skill.ps1`):** Bổ sung tham số `-WorkspacePath` cho phép chỉ định rõ workspace đích và trả lỗi (exit code khác `0`) thay vì chỉ cảnh báo khi không tìm thấy `.agents` hoặc đường dẫn workspace không hợp lệ.
+
 ## [2.1.1] - 2026-12-05
 
 ### Added

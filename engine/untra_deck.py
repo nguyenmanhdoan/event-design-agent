@@ -120,11 +120,11 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
 def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
-    if not gate1_only and not kv_engine.is_kv_approved(event):
+    if not gate1_only and not kv_engine.is_kv_approved(event, project_dir):
         raise PermissionError(
-            "[GATE 1 CHẶN] Chưa duyệt Key Visual! Quy trình bắt buộc:\n"
+            "[GATE 1 CHẶN] Chưa duyệt Key Visual (hoặc tài sản KV đã thay đổi sau lần duyệt trước)! Quy trình bắt buộc:\n"
             "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) trình duyệt.\n"
-            "  2) Khi khách/quản lý chốt duyệt, chạy `eda kv approve <project_dir> --note \"Đã duyệt KV\"`.\n"
+            "  2) Khi khách/quản lý chốt duyệt bản KV hiện tại, chạy `eda kv approve <project_dir> --note \"Đã duyệt KV\"`.\n"
             "  3) Sau đó mới chạy `eda untra-deck <project_dir>` để áp KV vào Sân khấu 3D, Photobooth & POSM."
         )
     theme = composer.resolve_theme(event)

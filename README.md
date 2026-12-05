@@ -15,10 +15,11 @@ git clone https://github.com/nguyenmanhdoan/event-design-agent.git
 cd event-design-agent
 .\setup.ps1
 
-# Đồng bộ chọn lọc theo nền tảng (mặc định: all)
-.\install-skill.ps1 -Target antigravity   # Chỉ cập nhật .agents/skills/event-design-agent
-.\install-skill.ps1 -Target codex         # Chỉ cập nhật ~/.codex/skills/event-design-agent
-.\install-skill.ps1 -Target all           # Đồng bộ cả Antigravity và Codex
+# Đồng bộ chọn lọc theo nền tảng (mặc định: all; tự động giữ nguyên .venv đã cài)
+.\install-skill.ps1 -Target antigravity                                     # Tự tìm .agents ở thư mục cha (báo lỗi nếu thiếu)
+.\install-skill.ps1 -Target antigravity -WorkspacePath "C:\path\to\project" # Chỉ định rõ workspace Antigravity
+.\install-skill.ps1 -Target codex                                           # Chỉ cập nhật ~/.codex/skills/event-design-agent
+.\install-skill.ps1 -Target all                                             # Đồng bộ cả Antigravity và Codex
 ```
 Trên Windows, có thể tái sử dụng Python và trình duyệt có sẵn thay vì cài mới bằng biến môi trường `EDA_VENV_PYTHON` (đường dẫn tới `python.exe` đã có các gói trong `requirements.txt`) và `EDA_CHROMIUM_CHANNEL` (`chrome` hoặc `msedge`).
 
