@@ -27,7 +27,7 @@ Mỗi prompt tiếng Anh dùng để sinh ảnh phải ghi đủ 7 lớp chi ti�
 
 ## 2. Giai đoạn 3 — Quy trình Tuần tự Không gian (Prompt -> Duyệt -> Render -> Duyệt)
 
-Sau khi **Gate 1 (KV + Logo Mốc Năm)** được duyệt (`eda.cmd kv approve`), khóa chặt **Visual Anchor** (bảng màu hex, chất liệu chủ đạo, đường cong/hình khối kiến trúc, nguồn sáng của KV đã chọn).
+Sau khi **Gate 1 (KV + Logo Mốc Năm)** được duyệt đúng mã (`eda.cmd kv approve <dir> --fingerprint <mã-gate1>`), khóa chặt **Visual Anchor** (bảng màu hex, chất liệu chủ đạo, đường cong/hình khối kiến trúc, nguồn sáng của KV đã chọn).
 
 **Cấm render ồ ạt tất cả không gian trong 1 lượt.** Triển khai tuần tự từng hạng mục theo đúng **Guest Journey** — mỗi bước bắt buộc đi qua đủ 2 nhịp *(A: Trình Prompt chi tiết đồng bộ Visual Anchor -> Chờ duyệt -> B: Render hình & chốt xong mới sang bước kế)*:
 

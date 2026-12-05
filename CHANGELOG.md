@@ -2,6 +2,15 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.1.4] - 2026-12-05
+
+### Fixed
+* **Lưu hồ sơ Gate 1 riêng theo từng mã SHA-256 và bắt buộc truyền `--fingerprint` khi duyệt (`engine/kv_engine.py`, `engine/eda.py`, `SKILL.md`):**
+  * Chuyển `gate1_exports` từ khóa theo `v<N>` sang khóa theo từng `fingerprint` duy nhất để bản xuất mới (B) không ghi đè hồ sơ bản đã gửi khách (A).
+  * Bắt buộc truyền `--fingerprint <mã-gate1>` hợp lệ (tối thiểu 8 ký tự hex, không chấp nhận chuỗi rỗng/chỉ chứa khoảng trắng và phải xác định duy nhất 1 bản xuất đang hiệu lực) mới được duyệt; tự động xóa `gate1_exports` hiệu lực khi chạy `eda kv reject`.
+* **Tính dấu vân tay Gate 1 từ chính dữ liệu ảnh nạp vào HTML/PDF (`engine/untra_deck.py`, `engine/kv_engine.py`):** Đọc raw bytes tài sản đúng 1 lần trước khi dựng HTML và truyền trực tiếp vào `compute_kv_fingerprint(..., asset_bytes_override=...)`, triệt tiêu hoàn toàn nguy cơ lệch mã duyệt nếu tệp ảnh bị thay đổi trên đĩa trong lúc Playwright đang xuất PDF.
+* **Kiểm tra toàn bộ thư mục cha trước khi sao chép (`install-skill.ps1`):** Mở rộng `Validate-SyncTarget` duyệt ngược mọi thư mục cha (`.agents`, `.agents\skills`, `.codex\skills`...) và từ chối ngay trước khi sao chép bất kỳ đích nào nếu phát hiện tệp chắn đường, bảo đảm `-Target all` không cập nhật dở dang.
+
 ## [2.1.3] - 2026-12-05
 
 ### Fixed

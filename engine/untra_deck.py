@@ -28,12 +28,22 @@ import kv_engine
 import qa
 
 
-def _b64(path: Path | None) -> str:
-    if not path or not path.exists():
+def _read_asset_bytes(path: Path | None) -> bytes | None:
+    if not path or not path.is_file():
+        return None
+    return path.read_bytes()
+
+
+def _b64_bytes(path: Path | None, data: bytes | None) -> str:
+    if not path or data is None:
         return ""
     ext = path.suffix.lower().lstrip(".")
     mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "svg": "image/svg+xml"}.get(ext, "image/png")
-    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
+
+def _b64(path: Path | None) -> str:
+    return _b64_bytes(path, _read_asset_bytes(path))
 
 
 def _resolve_asset(project_dir: Path, rel_or_abs: str | None) -> Path | None:
@@ -122,9 +132,9 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
     content_lock.enforce_lock(event)
     if not gate1_only and not kv_engine.is_kv_approved(event, project_dir):
         raise PermissionError(
-            "[GATE 1 CHẶN] Chưa duyệt Key Visual (hoặc tài sản KV đã thay đổi sau lần duyệt trước)! Quy trình bắt buộc:\n"
-            "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) trình duyệt.\n"
-            "  2) Khi khách/quản lý chốt duyệt bản KV hiện tại, chạy `eda kv approve <project_dir> --note \"Đã duyệt KV\"`.\n"
+            "[GATE 1 CHẶN] Chưa duyệt Key Visual (hoặc tài sản/nội dung Slide Concept & KV đã thay đổi sau lần duyệt trước)! Quy trình bắt buộc:\n"
+            "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) và nhận mã `--fingerprint`.\n"
+            "  2) Khi khách/quản lý chốt duyệt đúng bản đã gửi, chạy `eda kv approve <project_dir> --fingerprint <mã-gate1> --note \"Đã duyệt KV\"`.\n"
             "  3) Sau đó mới chạy `eda untra-deck <project_dir>` để áp KV vào Sân khấu 3D, Photobooth & POSM."
         )
     theme = composer.resolve_theme(event)
@@ -164,9 +174,30 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         or "Chương trình là cột mốc tri ân tập thể, vinh danh những cá nhân xuất sắc và khẳng định tinh thần đồng lòng bứt phá chinh phục mục tiêu mới trong năm tiếp theo."
     )
 
-    kv_bg_uri = _b64(_resolve_asset(project_dir, kv.get("background_image")))
-    logo_uri = _b64(_resolve_asset(project_dir, brand.get("logo")))
-    milestone_logo_uri = _b64(_resolve_asset(project_dir, untra.get("milestone_logo_image")))
+    # Đọc raw bytes đúng 1 lần cho mọi tài sản Gate 1 để HTML/PDF và dấu vân tay dùng cùng dữ liệu (chống TOCTOU)
+    kv_bg_path = _resolve_asset(project_dir, kv.get("background_image"))
+    kv_bg_bytes = _read_asset_bytes(kv_bg_path)
+    logo_path = _resolve_asset(project_dir, brand.get("logo"))
+    logo_bytes = _read_asset_bytes(logo_path)
+    milestone_logo_path = _resolve_asset(project_dir, untra.get("milestone_logo_image"))
+    milestone_logo_bytes = _read_asset_bytes(milestone_logo_path)
+    lockup_path = _resolve_asset(project_dir, kv.get("lockup_image"))
+    lockup_bytes = _read_asset_bytes(lockup_path)
+    venue_photo_path = _resolve_asset(project_dir, untra.get("venue_photo"))
+    venue_photo_bytes = _read_asset_bytes(venue_photo_path)
+
+    rendered_asset_bytes = {
+        "background_image": kv_bg_bytes,
+        "brand_logo": logo_bytes,
+        "milestone_logo_image": milestone_logo_bytes,
+        "lockup_image": lockup_bytes,
+        "venue_photo": venue_photo_bytes,
+    }
+    rendered_gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event, asset_bytes_override=rendered_asset_bytes)
+
+    kv_bg_uri = _b64_bytes(kv_bg_path, kv_bg_bytes)
+    logo_uri = _b64_bytes(logo_path, logo_bytes)
+    milestone_logo_uri = _b64_bytes(milestone_logo_path, milestone_logo_bytes)
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
     stage_src = (
         _resolve_asset(project_dir, untra.get("ballroom_3d"))
@@ -644,7 +675,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
     sheet = qa.build_contact_sheet(slide_pngs, out_dir / overview_name)
     gate1_fp = None
     if gate1_only:
-        gate1_fp = kv_engine.compute_kv_fingerprint(project_dir, event)
+        gate1_fp = rendered_gate1_fp
         kv_engine.record_gate1_export(project_dir, version=ver_num, fingerprint=gate1_fp, pdf_path=str(pdf_path))
     return {
         "mode": "gate1_kv" if gate1_only else "full_9slides",

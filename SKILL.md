@@ -79,9 +79,9 @@ Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./ref
    eda.cmd gate1 "<thư-mục-dự-án>"
    ```
    * Trình cả 2 Option KV đã render cùng Slide 01–02 để người dùng chọn 1 Master KV (hoặc chạy `eda.cmd kv reject "<thư-mục-dự-án>" --note "<góp ý>"` để tinh chỉnh prompt & render lại).
-   * Khi người dùng chốt Master KV, mở khóa Bước 3:
+   * Khi người dùng chốt Master KV, mở khóa Bước 3 bằng đúng mã `--fingerprint` do lệnh `eda.cmd gate1` in ra cho bản đã gửi khách:
      ```powershell
-     eda.cmd kv approve "<thư-mục-dự-án>" --note "<nguyên văn lời duyệt>"
+     eda.cmd kv approve "<thư-mục-dự-án>" --fingerprint "<mã-gate1>" --note "<nguyên văn lời duyệt>"
      ```
 
 ---

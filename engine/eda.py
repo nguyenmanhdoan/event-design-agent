@@ -323,7 +323,7 @@ def cmd_kv(args: list[str]) -> int:
         )
         print(f"[OK] Đã cập nhật tài nguyên KV vào {pdir / 'event.json'}: {kv}")
         if kv.get("kv_approval_invalidated"):
-            print("[GATE 1 RESET] Đã tự động hủy trạng thái duyệt KV cũ vì tài sản KV thay đổi. Chạy lại `eda gate1` và `eda kv approve` trước khi xuất deck.")
+            print("[GATE 1 RESET] Đã tự động hủy trạng thái duyệt KV cũ vì tài sản KV thay đổi. Chạy lại `eda gate1` và `eda kv approve --fingerprint <mã-gate1>` trước khi xuất deck.")
         return 0
     if sub in ("approve", "reject"):
         note = _opt(rest, "--note", "")
@@ -359,9 +359,12 @@ def cmd_gate1(args: list[str]) -> int:
     print(f"     PDF trình duyệt Bước 1: {res['pdf']}")
     print(f"     Ảnh tổng quan 2 Slide:  {res['overview']}")
     print(f"     Slide PNG:              {res['slides_dir']}")
-    if res.get("kv_fingerprint"):
-        print(f"     Dấu vân tay Gate 1:     {res['kv_fingerprint'][:12]}")
-    print("     -> DỪNG CHỜ DUYỆT. Nếu duyệt: `eda kv approve <dir> --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")
+    fp_short = (res.get("kv_fingerprint") or "")[:12]
+    if fp_short:
+        print(f"     Dấu vân tay Gate 1:     {fp_short}")
+        print(f"     -> DỪNG CHỜ DUYỆT. Nếu duyệt đúng bản này: `eda kv approve <dir> --fingerprint {fp_short} --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")
+    else:
+        print("     -> DỪNG CHỜ DUYỆT. Nếu duyệt: `eda kv approve <dir> --fingerprint <mã-gate1> --note \"...\"` | Nếu chưa duyệt: `eda kv reject <dir> --note \"...\"`")
     return 0
 
 

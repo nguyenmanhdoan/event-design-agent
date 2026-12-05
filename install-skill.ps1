@@ -17,8 +17,23 @@ function Validate-SyncTarget {
     if ($destFull.TrimEnd('\') -ieq $Src.TrimEnd('\')) {
         throw "Đích đồng bộ trùng với thư mục repo nguồn: $destFull"
     }
-    if (Test-Path -LiteralPath $destFull -PathType Leaf) {
-        throw "Đích đồng bộ là tệp thay vì thư mục: $destFull"
+
+    $root = [System.IO.Path]::GetPathRoot($destFull)
+    if ([string]::IsNullOrWhiteSpace($root) -or -not (Test-Path -LiteralPath $root)) {
+        throw "Ổ đĩa hoặc gốc đường dẫn không tồn tại: $destFull"
+    }
+
+    # Kiểm tra cả đường dẫn đích lẫn toàn bộ thư mục cha (VD: .agents, .agents\skills, .codex\skills)
+    $cur = $destFull.TrimEnd('\')
+    while (-not [string]::IsNullOrWhiteSpace($cur)) {
+        if (Test-Path -LiteralPath $cur -PathType Leaf) {
+            throw "Không thể đồng bộ vì đường dẫn hoặc thư mục cha là một tệp: $cur"
+        }
+        $parent = [System.IO.Path]::GetDirectoryName($cur)
+        if ([string]::IsNullOrWhiteSpace($parent) -or $parent -ieq $cur) {
+            break
+        }
+        $cur = $parent
     }
     return $destFull
 }

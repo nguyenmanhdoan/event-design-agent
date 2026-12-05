@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
 
 import composer
+
+_HEX_PREFIX_RE = re.compile(r"^[0-9a-f]{8,64}$")
 
 STYLE_BLUEPRINTS = {
     "corporate_tech": {
@@ -174,6 +177,14 @@ def build_anniversary_logo_prompt(event: dict) -> dict:
     return {"milestone": milestone, "prompt": prompt}
 
 
+def _sha256_raw_bytes(rel_or_abs: str | None, data: bytes | None) -> str:
+    if not rel_or_abs:
+        return ""
+    if data is None:
+        return f"missing:{rel_or_abs}"
+    return hashlib.sha256(data).hexdigest()
+
+
 def _file_sha256(project_dir: Path, rel_or_abs: str | None) -> str:
     if not rel_or_abs:
         return ""
@@ -193,13 +204,28 @@ def _file_sha256(project_dir: Path, rel_or_abs: str | None) -> str:
         return f"unreadable:{rel_or_abs}"
 
 
-def compute_kv_fingerprint(project_dir: Path, event: dict) -> str:
-    """Compute a deterministic SHA-256 fingerprint for all Gate 1 Slide 01-02 assets, copy, and colors."""
+def compute_kv_fingerprint(
+    project_dir: Path,
+    event: dict,
+    asset_bytes_override: dict[str, bytes | None] | None = None,
+) -> str:
+    """Compute a deterministic SHA-256 fingerprint for all Gate 1 Slide 01-02 assets, copy, and colors.
+
+    When `asset_bytes_override` is supplied (e.g. from the exact bytes read into Gate 1 HTML/PDF),
+    hashing uses those in-memory bytes directly to prevent TOCTOU drift during rendering.
+    """
     ev = event.get("event") or {}
     brand = event.get("brand") or {}
     kv = event.get("master_kv") or {}
     untra = event.get("untra_proposal") or {}
     theme = composer.resolve_theme(event)
+    ov = asset_bytes_override or {}
+
+    def _hash_asset(key: str, rel_or_abs: str | None) -> str:
+        if key in ov:
+            return _sha256_raw_bytes(rel_or_abs, ov[key])
+        return _file_sha256(project_dir, rel_or_abs)
+
     payload = {
         "theme": {
             "primary": theme.get("primary") or "",
@@ -209,7 +235,7 @@ def compute_kv_fingerprint(project_dir: Path, event: dict) -> str:
         },
         "brand_name": brand.get("name") or "",
         "brand_logo": brand.get("logo") or "",
-        "brand_logo_sha256": _file_sha256(project_dir, brand.get("logo")),
+        "brand_logo_sha256": _hash_asset("brand_logo", brand.get("logo")),
         "event_kicker": ev.get("kicker") or "",
         "event_tagline": ev.get("tagline") or "",
         "milestone_badge": untra.get("milestone_badge") or "",
@@ -219,14 +245,14 @@ def compute_kv_fingerprint(project_dir: Path, event: dict) -> str:
         "concept_right_title": untra.get("concept_right_title") or "",
         "concept_right_body": untra.get("concept_right_body") or "",
         "background_image": kv.get("background_image") or "",
-        "background_sha256": _file_sha256(project_dir, kv.get("background_image")),
+        "background_sha256": _hash_asset("background_image", kv.get("background_image")),
         "lockup_image": kv.get("lockup_image") or "",
-        "lockup_sha256": _file_sha256(project_dir, kv.get("lockup_image")),
+        "lockup_sha256": _hash_asset("lockup_image", kv.get("lockup_image")),
         "overlay": kv.get("overlay") if kv.get("overlay") is not None else "",
         "milestone_logo_image": untra.get("milestone_logo_image") or "",
-        "milestone_logo_sha256": _file_sha256(project_dir, untra.get("milestone_logo_image")),
+        "milestone_logo_sha256": _hash_asset("milestone_logo_image", untra.get("milestone_logo_image")),
         "venue_photo": untra.get("venue_photo") or "",
-        "venue_photo_sha256": _file_sha256(project_dir, untra.get("venue_photo")),
+        "venue_photo_sha256": _hash_asset("venue_photo", untra.get("venue_photo")),
     }
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
@@ -238,13 +264,18 @@ def record_gate1_export(
     fingerprint: str,
     pdf_path: str = "",
 ) -> dict:
-    """Persist the exact KV fingerprint that was exported at Gate 1 for approval verification."""
+    """Persist each distinct Gate 1 export keyed by its unique SHA-256 fingerprint."""
     cfg_path = project_dir / "event.json"
     event = json.loads(cfg_path.read_text(encoding="utf-8"))
     cur = event.get("kv_approval") or {"approved": False, "version": version, "note": "", "history": []}
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    exports = dict(cur.get("gate1_exports") or {})
-    exports[f"v{version}"] = {
+    raw_exports = cur.get("gate1_exports") or {}
+    exports: dict[str, dict] = {}
+    if isinstance(raw_exports, dict):
+        for meta in raw_exports.values():
+            if isinstance(meta, dict) and meta.get("fingerprint"):
+                exports[str(meta["fingerprint"])] = meta
+    exports[fingerprint] = {
         "version": version,
         "fingerprint": fingerprint,
         "pdf": pdf_path,
@@ -356,33 +387,52 @@ def set_kv_decision(
     fp = compute_kv_fingerprint(project_dir, event)
 
     if approved:
-        last_gate1_fp = cur.get("last_gate1_fingerprint")
-        if not last_gate1_fp:
+        raw_exports = cur.get("gate1_exports") or {}
+        active_fps: list[str] = []
+        if isinstance(raw_exports, dict):
+            for meta in raw_exports.values():
+                if isinstance(meta, dict) and meta.get("fingerprint"):
+                    efp = str(meta["fingerprint"]).strip().lower()
+                    if efp and efp not in active_fps:
+                        active_fps.append(efp)
+        last_gate1_fp = (cur.get("last_gate1_fingerprint") or "").strip().lower()
+        if last_gate1_fp and last_gate1_fp not in active_fps:
+            active_fps.append(last_gate1_fp)
+
+        if not active_fps:
             raise PermissionError(
                 "[GATE 1 CHẶN] Chưa có bản xuất Gate 1 để duyệt! "
-                "Bắt buộc chạy `eda gate1 <project_dir>` xuất Slide 01 & Slide 02 trình duyệt trước khi chạy `eda kv approve`."
+                "Bắt buộc chạy `eda gate1 <project_dir>` để xuất Slide 01 & Slide 02 và lấy mã `--fingerprint` trước khi chạy `eda kv approve`."
             )
-        if expected_fingerprint:
-            req = expected_fingerprint.strip().lower()
-            exports = cur.get("gate1_exports") or {}
-            exported_fps = {last_gate1_fp} | {
-                str(meta.get("fingerprint") or "") for meta in exports.values() if isinstance(meta, dict)
-            }
-            if not any(efp.lower().startswith(req) for efp in exported_fps if efp):
-                raise PermissionError(
-                    f"[GATE 1 CHẶN] Không tìm thấy bản xuất Gate 1 nào khớp dấu vân tay `{expected_fingerprint}`."
-                )
-            if not fp.lower().startswith(req):
-                raise PermissionError(
-                    "[GATE 1 CHẶN] Tài sản/nội dung KV hiện tại không khớp với dấu vân tay được yêu cầu duyệt! "
-                    "Hãy khôi phục đúng bản đã xuất ở Gate 1 hoặc chạy lại `eda gate1` cho bản mới."
-                )
-        elif fp != last_gate1_fp:
-            last_ver = cur.get("last_gate1_version", ver)
+
+        req = (expected_fingerprint or "").strip().lower()
+        if not req:
+            sample = (last_gate1_fp or active_fps[-1])[:12]
             raise PermissionError(
-                f"[GATE 1 CHẶN] Tài sản hoặc nội dung Slide Concept/KV hiện tại đã thay đổi so với bản Gate 1 gần nhất (v{last_ver})! "
-                "Để tránh duyệt nhầm bản KV mới chưa trình khách, hãy chạy lại `eda gate1 <project_dir>` để xuất gói duyệt mới "
-                "hoặc khôi phục đúng bản đã xuất trước khi chạy `eda kv approve`."
+                "[GATE 1 CHẶN] Bắt buộc truyền mã duyệt `--fingerprint <mã-gate1>` của đúng bản đã gửi khách! "
+                f"Ví dụ: `eda kv approve <project_dir> --fingerprint {sample} --note \"Đã duyệt KV\"`."
+            )
+        if not _HEX_PREFIX_RE.match(req):
+            raise PermissionError(
+                f"[GATE 1 CHẶN] Mã `--fingerprint` không hợp lệ (`{expected_fingerprint}`): "
+                "cần chuỗi hex hợp lệ dài ít nhất 8 ký tự (khớp mã in ra khi chạy `eda gate1`)."
+            )
+
+        matches = [efp for efp in active_fps if efp.startswith(req)]
+        if not matches:
+            raise PermissionError(
+                f"[GATE 1 CHẶN] Không tìm thấy bản xuất Gate 1 đang hiệu lực nào khớp mã `{req}`."
+            )
+        if len(matches) > 1:
+            raise PermissionError(
+                f"[GATE 1 CHẶN] Tiền tố `{req}` khớp nhiều hơn một bản xuất Gate 1 ({len(matches)} bản). "
+                "Hãy truyền mã dài hơn hoặc đủ 12–64 ký tự để xác định duy nhất một bản xuất."
+            )
+        matched_fp = matches[0]
+        if fp.lower() != matched_fp:
+            raise PermissionError(
+                f"[GATE 1 CHẶN] Tài sản/nội dung Slide Concept & KV hiện tại (`{fp[:12]}`) KHÔNG khớp với bản Gate 1 được chọn duyệt (`{matched_fp[:12]}`)! "
+                "Hãy khôi phục đúng bản đã gửi khách hoặc chạy `eda gate1 <project_dir>` cho bản hiện tại rồi duyệt bằng mã mới."
             )
 
     history = list(cur.get("history") or [])
@@ -397,6 +447,7 @@ def set_kv_decision(
     cur["approved_fingerprint"] = fp if approved else None
     if not approved:
         cur["last_gate1_fingerprint"] = None
+        cur["gate1_exports"] = {}
     cur["version"] = ver if approved else ver + 1
     cur["note"] = note
     cur["history"] = history
