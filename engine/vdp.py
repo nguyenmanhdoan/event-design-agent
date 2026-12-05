@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright
 from pypdf import PdfReader, PdfWriter
 
 import composer
+import kv_engine
 import prepress
 import presets
 import qa
@@ -49,6 +50,7 @@ def run_vdp_batch(
     rows: list[dict],
     out_dir: Path,
     cmyk: bool = False,
+    kv_fingerprint: str = "",
 ) -> dict:
     preset = presets.get_preset(preset_key)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -108,6 +110,8 @@ def run_vdp_batch(
         cmyk_res = prepress.convert_pdf_to_cmyk(combined_pdf, out_dir / f"{preset_key}-batch-cmyk.pdf")
 
     sheet_path = qa.build_contact_sheet(png_files[:12], out_dir / "preview-contact-sheet.png")
+    if kv_fingerprint:
+        kv_engine.write_intermediate_manifest(out_dir, kv_fingerprint, [p for _, p in png_files])
     return {
         "preset": preset_key,
         "count": len(rows),

@@ -6,6 +6,7 @@ event category and brand palette, and wires approved KV artwork into event.json.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import hashlib
@@ -481,11 +482,92 @@ def load_verified_approved_snapshot(project_dir: Path, event: dict) -> dict:
     return load_verified_snapshot(project_dir, snapshot_ref, approved_fp)
 
 
+def _bytes_to_data_uri(path: Path | None, data: bytes | None) -> str:
+    if data is None:
+        return ""
+    ext = (path.suffix if path else ".png").lower().lstrip(".")
+    mime = {
+        "png": "image/png",
+        "jpg": "image/jpeg",
+        "jpeg": "image/jpeg",
+        "webp": "image/webp",
+        "svg": "image/svg+xml",
+    }.get(ext, "image/png")
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
+
+def write_intermediate_manifest(out_dir: Path, kv_fingerprint: str, png_paths: list[Path]) -> Path:
+    """Bind rendered intermediate PNGs (adapt/vdp/pitch) to the exact approved KV fingerprint."""
+    files_map: dict[str, str] = {}
+    for p in png_paths:
+        if p and p.is_file():
+            files_map[p.name] = hashlib.sha256(p.read_bytes()).hexdigest()
+    manifest = {
+        "schema": "eda-intermediate-v1",
+        "kv_fingerprint": kv_fingerprint,
+        "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "files": files_map,
+    }
+    mpath = out_dir / "kv-manifest.json"
+    atomic_write_json(mpath, manifest)
+    return mpath
+
+
+def verify_intermediate_png(
+    out_dir: Path,
+    png_path: Path | None,
+    expected_fp: str,
+    strict_on_stale: bool = False,
+) -> Path | None:
+    """Verify an intermediate PNG belongs to `expected_fp` and matches its recorded SHA-256."""
+    if not png_path or not png_path.is_file():
+        return None
+    mpath = out_dir / "kv-manifest.json"
+    if not mpath.is_file():
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Ảnh trung gian `{png_path.name}` tại `{out_dir}` thiếu `kv-manifest.json` gắn mã duyệt KV. "
+                "Hãy xuất lại bước trước cho đúng bản KV đang duyệt."
+            )
+        return None
+    try:
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        if strict_on_stale:
+            raise PermissionError(f"[GATE 2 CHẶN] Tệp `{mpath}` bị hỏng; hãy xuất lại bước trước.")
+        return None
+    rec_fp = (manifest.get("kv_fingerprint") or "").strip().lower()
+    if rec_fp != expected_fp.strip().lower():
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Ảnh trung gian tại `{out_dir}` thuộc mã KV khác "
+                f"(`{rec_fp[:12] or 'missing'}` != `{expected_fp[:12]}`). "
+                "Hãy chạy lại `eda adapt` / `eda vdp` cho bản KV đang duyệt trước khi chạy `eda pitch`."
+            )
+        return None
+    expected_sha = (manifest.get("files") or {}).get(png_path.name)
+    if not expected_sha:
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Ảnh `{png_path.name}` không có trong `kv-manifest.json` tại `{out_dir}`. Hãy xuất lại."
+            )
+        return None
+    actual_sha = hashlib.sha256(png_path.read_bytes()).hexdigest()
+    if actual_sha != expected_sha:
+        if strict_on_stale:
+            raise PermissionError(
+                f"[GATE 2 CHẶN] Ảnh trung gian `{png_path.name}` đã bị sửa sau khi xuất. Hãy xuất lại bước trước."
+            )
+        return None
+    return png_path
+
+
 def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, dict]:
-    """Return a copy of `event` whose identity/KV/logo/theme fields come strictly from the verified approved snapshot."""
+    """Return a copy of `event` whose identity/KV/logo/theme fields and verified asset data URIs come strictly from memory."""
     bundle = load_verified_approved_snapshot(project_dir, event)
     ident = bundle["identity"]
     paths = bundle["asset_paths"]
+    raw_bytes = bundle["asset_bytes"]
     out = copy.deepcopy(event)
 
     ev = out.setdefault("event", {})
@@ -493,15 +575,16 @@ def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, di
     kv = out.setdefault("master_kv", {})
     untra = out.setdefault("untra_proposal", {})
 
+    # Truyền trực tiếp data URI từ bytes đã xác thực SHA-256 trong bộ nhớ -> trình dựng KHÔNG đọc lại tệp từ đĩa
     brand["name"] = ident["brand_name"]
-    brand["logo"] = str(paths["brand_logo"]) if paths.get("brand_logo") else ""
+    brand["logo"] = _bytes_to_data_uri(paths.get("brand_logo"), raw_bytes.get("brand_logo"))
     brand.setdefault("colors", {}).update(ident["theme"])
 
     ev["kicker"] = ident["event_kicker"]
     ev["tagline"] = ident["event_tagline"]
 
-    kv["background_image"] = str(paths["background_image"]) if paths.get("background_image") else ""
-    kv["lockup_image"] = str(paths["lockup_image"]) if paths.get("lockup_image") else ""
+    kv["background_image"] = _bytes_to_data_uri(paths.get("background_image"), raw_bytes.get("background_image"))
+    kv["lockup_image"] = _bytes_to_data_uri(paths.get("lockup_image"), raw_bytes.get("lockup_image"))
     kv["overlay"] = ident["overlay"]
 
     untra["milestone_badge"] = ident["milestone_badge"]
@@ -510,8 +593,10 @@ def materialize_approved_event(project_dir: Path, event: dict) -> tuple[dict, di
     untra["concept_left_body"] = ident["concept_left_body"]
     untra["concept_right_title"] = ident["concept_right_title"]
     untra["concept_right_body"] = ident["concept_right_body"]
-    untra["milestone_logo_image"] = str(paths["milestone_logo_image"]) if paths.get("milestone_logo_image") else ""
-    untra["venue_photo"] = str(paths["venue_photo"]) if paths.get("venue_photo") else ""
+    untra["milestone_logo_image"] = _bytes_to_data_uri(
+        paths.get("milestone_logo_image"), raw_bytes.get("milestone_logo_image")
+    )
+    untra["venue_photo"] = _bytes_to_data_uri(paths.get("venue_photo"), raw_bytes.get("venue_photo"))
     return out, bundle
 
 

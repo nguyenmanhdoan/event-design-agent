@@ -132,6 +132,51 @@ $Src = (Resolve-Path -LiteralPath (Split-Path -Parent $MyInvocation.MyCommand.Pa
 $SrcPhysical = Get-PhysicalPath -PathText $Src
 $Items = @("SKILL.md", "README.md", "CHANGELOG.md", "requirements.txt", "setup.ps1", "bin", "engine", "references", "templates")
 $DirItems = @("bin", "engine", "references", "templates")
+$RequiredDirs = @("bin", "engine", "references", "templates")
+$RequiredFiles = @(
+    "SKILL.md",
+    "requirements.txt",
+    "setup.ps1",
+    "bin\eda.cmd",
+    "bin\eda",
+    "engine\eda.py",
+    "engine\kv_engine.py",
+    "engine\untra_deck.py",
+    "engine\composer.py",
+    "engine\content_lock.py",
+    "engine\mockup3d.py",
+    "engine\pipeline_bridge.py",
+    "engine\prepress.py",
+    "engine\presets.py",
+    "engine\qa.py",
+    "engine\reuse.py",
+    "engine\vdp.py",
+    "engine\brand_kit.py",
+    "references\event-schema.md",
+    "references\prompt-architecture-and-canva.md",
+    "references\storytelling-proposal-playbook.md"
+)
+
+function Assert-PayloadComplete {
+    param(
+        [Parameter(Mandatory = $true)][string]$RootDir,
+        [Parameter(Mandatory = $true)][string]$Context
+    )
+    $missing = @()
+    foreach ($d in $RequiredDirs) {
+        if (-not (Test-Path -LiteralPath (Join-Path $RootDir $d) -PathType Container)) {
+            $missing += "$d/"
+        }
+    }
+    foreach ($f in $RequiredFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $RootDir $f) -PathType Leaf)) {
+            $missing += $f
+        }
+    }
+    if ($missing.Count -gt 0) {
+        throw "Bộ skill không đầy đủ tại $Context ($RootDir); thiếu các thành phần bắt buộc: $($missing -join ', ')"
+    }
+}
 
 function Validate-SyncTarget {
     param([Parameter(Mandatory = $true)][string]$Dest)
@@ -221,9 +266,7 @@ function Stage-SkillPayload {
         }
     }
 
-    if (-not (Test-Path -LiteralPath (Join-Path $stageDir "SKILL.md") -PathType Leaf)) {
-        throw "Bản staging không hoàn chỉnh: thiếu SKILL.md tại $stageDir"
-    }
+    Assert-PayloadComplete -RootDir $stageDir -Context "bản staging"
 
     return @{
         StageDir      = $stageDir
@@ -276,6 +319,9 @@ function Rollback-Target {
     Write-Warning "[ROLLBACK FAILED] Khôi phục $($Tx.Label) gặp lỗi ở: $($errors -join '; '). Giữ nguyên bản sao lưu tại: $backupDir"
     return $false
 }
+
+# Bước 0: Xác thực bộ skill nguồn có đủ toàn bộ thành phần bắt buộc trước khi chạm vào bất kỳ đích nào
+Assert-PayloadComplete -RootDir $Src -Context "repo nguồn"
 
 # Bước 1: Xác thực toàn bộ đích (đường dẫn cha + đích vật lý qua junction/symlink + chống trùng đích) TRƯỚC khi ghi bất kỳ tệp nào
 $PlannedTargets = @()
@@ -371,9 +417,7 @@ try {
             }
         }
 
-        if (-not (Test-Path -LiteralPath (Join-Path $destFull "SKILL.md") -PathType Leaf)) {
-            throw "Đồng bộ không hoàn chỉnh sau khi thay tệp: thiếu SKILL.md tại $destFull"
-        }
+        Assert-PayloadComplete -RootDir $destFull -Context "đích sau cập nhật ($($entry.Label))"
     }
 
     $SyncSucceeded = $true

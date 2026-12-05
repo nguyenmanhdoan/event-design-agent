@@ -354,23 +354,33 @@ def generate_pitch_package(
 ) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
-    event, _ = kv_engine.materialize_approved_event(project_dir, event)
+    event, approved_bundle = kv_engine.materialize_approved_event(project_dir, event)
+    approved_fp = approved_bundle["fingerprint"]
     ev_code = (event.get("event") or {}).get("short_code") or "EVENT"
-    adapt_png = project_dir / "output" / "adapt" / "png"
+    adapt_root = project_dir / "output" / "adapt"
+    adapt_png = adapt_root / "png"
     pitch_dir = project_dir / "output" / "pitch"
     pitch_dir.mkdir(parents=True, exist_ok=True)
 
-    led_art = adapt_png / f"{ev_code}-led_main_8x4.png"
-    holding_art = adapt_png / f"{ev_code}-holding_slide_16x9.png"
-    stage_art = holding_art if holding_art.exists() else led_art
-    backdrop_art = adapt_png / f"{ev_code}-backdrop_4x2_5.png"
-    standee_art = adapt_png / f"{ev_code}-standee_x_60x160.png"
-    inv_art = adapt_png / f"{ev_code}-invitation_a5_land.png"
-    hash_art = adapt_png / f"{ev_code}-hashtag_handheld.png"
+    def _adapt_art(filename: str) -> Path | None:
+        return kv_engine.verify_intermediate_png(adapt_root, adapt_png / filename, approved_fp, strict_on_stale=True)
 
-    # Find first rendered VIP badge & voucher if VDP has been run
-    badge_art = next(iter(sorted((project_dir / "output" / "vdp-badge_vip_9x13" / "png").glob("*.png"))), None) if (project_dir / "output" / "vdp-badge_vip_9x13" / "png").exists() else None
-    vouch_art = next(iter(sorted((project_dir / "output" / "vdp-voucher_dl" / "png").glob("*.png"))), None) if (project_dir / "output" / "vdp-voucher_dl" / "png").exists() else None
+    led_art = _adapt_art(f"{ev_code}-led_main_8x4.png")
+    holding_art = _adapt_art(f"{ev_code}-holding_slide_16x9.png")
+    stage_art = holding_art or led_art
+    backdrop_art = _adapt_art(f"{ev_code}-backdrop_4x2_5.png")
+    standee_art = _adapt_art(f"{ev_code}-standee_x_60x160.png")
+    inv_art = _adapt_art(f"{ev_code}-invitation_a5_land.png")
+    hash_art = _adapt_art(f"{ev_code}-hashtag_handheld.png")
+
+    # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp với bản đang duyệt
+    badge_root = project_dir / "output" / "vdp-badge_vip_9x13"
+    badge_cand = next(iter(sorted((badge_root / "png").glob("*.png"))), None) if (badge_root / "png").exists() else None
+    badge_art = kv_engine.verify_intermediate_png(badge_root, badge_cand, approved_fp, strict_on_stale=True)
+
+    vouch_root = project_dir / "output" / "vdp-voucher_dl"
+    vouch_cand = next(iter(sorted((vouch_root / "png").glob("*.png"))), None) if (vouch_root / "png").exists() else None
+    vouch_art = kv_engine.verify_intermediate_png(vouch_root, vouch_cand, approved_fp, strict_on_stale=True)
 
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
     if not (stage_bg_path and stage_bg_path.exists()):
@@ -385,7 +395,7 @@ def generate_pitch_package(
                 break
 
     stage_out = None
-    if stage_bg_path and stage_bg_path.exists() and stage_art.exists():
+    if stage_bg_path and stage_bg_path.exists() and stage_art and stage_art.exists():
         q = stage_quad or [(0.317, 0.281), (0.682, 0.281), (0.682, 0.668), (0.317, 0.668)]
         scene = Image.open(stage_bg_path)
         art = Image.open(stage_art)
@@ -394,12 +404,12 @@ def generate_pitch_package(
         comp.save(stage_out)
 
     lobby_out = None
-    if lobby_bg_path and lobby_bg_path.exists() and backdrop_art.exists():
+    if lobby_bg_path and lobby_bg_path.exists() and backdrop_art and backdrop_art.exists():
         q = backdrop_quad or [(0.376, 0.355), (0.623, 0.355), (0.623, 0.667), (0.376, 0.667)]
         scene = Image.open(lobby_bg_path)
         art = Image.open(backdrop_art)
         comp = warp_artwork_onto_scene(scene, art, q, add_glow=False, add_floor_reflection=True, brightness=0.96)
-        if standee_art.exists():
+        if standee_art and standee_art.exists():
             st = Image.open(standee_art)
             comp = _place_standee(comp, st, center_x_rel=0.295, bottom_y_rel=0.71, height_rel=0.33)
             comp = _place_standee(comp, st, center_x_rel=0.705, bottom_y_rel=0.71, height_rel=0.33)
@@ -421,6 +431,11 @@ def generate_pitch_package(
 
     deck_pdf = pitch_dir / f"{ev_code}-pitching-deck.pdf"
     build_pitch_deck(event, project_dir, stage_out, lobby_out, posm_out, led_art, deck_pdf)
+    kv_engine.write_intermediate_manifest(
+        pitch_dir,
+        approved_fp,
+        [p for p in (stage_out, lobby_out, posm_out) if p is not None],
+    )
 
     return {
         "stage_3d": str(stage_out) if stage_out else None,

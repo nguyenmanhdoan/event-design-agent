@@ -2,6 +2,16 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.2.2] - 2026-12-05
+
+### Fixed
+* **Gắn ảnh trung gian (`adapt`, `vdp`, `pitch`) với mã duyệt KV & chặn tái sử dụng ảnh KV cũ (`engine/kv_engine.py`, `engine/eda.py`, `engine/vdp.py`, `engine/mockup3d.py`, `engine/untra_deck.py`):**
+  * Bổ sung `write_intermediate_manifest` / `verify_intermediate_png` ghi `kv-manifest.json` (kèm `kv_fingerprint` và SHA-256 từng ảnh PNG) tại `output/adapt`, `output/vdp-*` và `output/pitch`.
+  * `eda pitch` chỉ tái sử dụng ảnh trung gian có `kv_fingerprint` và SHA-256 khớp đúng bản đang duyệt; từ chối (`ExitCode=2`) nếu phát hiện ảnh trung gian thuộc lần duyệt KV khác. `eda untra-deck` cũng chỉ dùng fallback ảnh 3D `output/pitch` khi khớp mã duyệt.
+* **Truyền trực tiếp data URI từ bytes đã xác thực SHA-256 vào trình dựng (`engine/kv_engine.py`, `engine/pipeline_bridge.py`):** `materialize_approved_event` nạp thẳng `data:<mime>;base64,...` từ bộ nhớ snapshot đã kiểm tra và `export_editable_pptx` dùng `io.BytesIO(bg_bytes)`, triệt tiêu hoàn toàn nguy cơ đọc lại tệp từ đĩa bị sửa sau bước xác thực.
+* **Không ghi đè trực tiếp thư mục snapshot Gate 1 đã hợp lệ (`engine/untra_deck.py`):** Khi xuất lại cùng phiên bản và mã duyệt đã có snapshot + PDF nguyên vẹn, hệ thống tái sử dụng ngay mà không chạm đĩa; khi xuất mới luôn dựng qua thư mục `.gate1-staging-*` tạm rồi mới công bố nguyên tử, tránh làm hỏng bản đã duyệt nếu lỗi giữa chừng.
+* **Xác thực đủ toàn bộ thành phần bắt buộc của CLI trước khi đồng bộ (`install-skill.ps1`):** Thêm `Assert-PayloadComplete` kiểm tra đủ `SKILL.md`, `requirements.txt`, `setup.ps1`, `bin/`, `engine/` (13 module), `references/` (3 tài liệu) và `templates/` trên cả repo nguồn, bản staging lẫn đích sau cập nhật.
+
 ## [2.2.1] - 2026-12-05
 
 ### Fixed

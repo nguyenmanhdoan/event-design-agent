@@ -164,7 +164,7 @@ def cmd_adapt(args: list[str]) -> int:
             print(str(e))
             return 2
     try:
-        event, _ = kv_engine.materialize_approved_event(pdir, event)
+        event, approved_bundle = kv_engine.materialize_approved_event(pdir, event)
     except PermissionError as e:
         print(str(e))
         return 2
@@ -234,8 +234,14 @@ def cmd_adapt(args: list[str]) -> int:
         browser.close()
 
     sheet_path = qa.build_contact_sheet(sheet_items, out_root / "overview-contact-sheet.png")
+    kv_engine.write_intermediate_manifest(
+        out_root,
+        approved_bundle["fingerprint"],
+        [p for _, p in sheet_items],
+    )
     summary = {
         "event": (event.get("event") or {}).get("name"),
+        "kv_fingerprint": approved_bundle["fingerprint"],
         "content_lock_hash": lock_hash,
         "total": len(qa_results),
         "errors": sum(len(r["errors"]) for r in qa_results),
@@ -272,7 +278,7 @@ def cmd_vdp(args: list[str]) -> int:
             print(str(e))
             return 2
     try:
-        event, _ = kv_engine.materialize_approved_event(pdir, event)
+        event, approved_bundle = kv_engine.materialize_approved_event(pdir, event)
     except PermissionError as e:
         print(str(e))
         return 2
@@ -294,7 +300,15 @@ def cmd_vdp(args: list[str]) -> int:
         rows = vdp.read_tabular_data(default_csv)
 
     out_dir = pdir / "output" / f"vdp-{preset_key}"
-    res = vdp.run_vdp_batch(event, pdir, preset_key, rows, out_dir, cmyk=want_cmyk)
+    res = vdp.run_vdp_batch(
+        event,
+        pdir,
+        preset_key,
+        rows,
+        out_dir,
+        cmyk=want_cmyk,
+        kv_fingerprint=approved_bundle["fingerprint"],
+    )
     print(f"[OK] Đã xuất hàng loạt {res['count']} bản '{preset_key}':")
     print(f"     PDF gộp chuẩn in: {res['pdf']}")
     print(f"     Ảnh xem trước:    {res['contact_sheet']}")

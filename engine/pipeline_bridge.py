@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import html
+import io
 import json
 import re
 from datetime import datetime
@@ -188,12 +189,11 @@ def export_editable_pptx(project_dir: Path) -> Path:
 
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
     content_lock.enforce_lock(event)
-    event, _ = kv_engine.materialize_approved_event(project_dir, event)
+    event, approved_bundle = kv_engine.materialize_approved_event(project_dir, event)
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
     brand = event.get("brand") or {}
     untra = event.get("untra_proposal") or {}
-    kv = event.get("master_kv") or {}
 
     def _hex(h: str) -> RGBColor:
         s = h.lstrip("#")
@@ -204,17 +204,11 @@ def export_editable_pptx(project_dir: Path) -> Path:
     prs.slide_height = Inches(7.5)
     blank = prs.slide_layouts[6]
 
-    bg_path = None
-    if kv.get("background_image"):
-        p = Path(kv["background_image"])
-        if not p.is_absolute():
-            p = project_dir / p
-        if p.exists():
-            bg_path = p
+    bg_bytes = (approved_bundle.get("asset_bytes") or {}).get("background_image")
 
     def _add_bg(slide):
-        if bg_path:
-            slide.shapes.add_picture(str(bg_path), Inches(0), Inches(0), prs.slide_width, prs.slide_height)
+        if bg_bytes:
+            slide.shapes.add_picture(io.BytesIO(bg_bytes), Inches(0), Inches(0), prs.slide_width, prs.slide_height)
         else:
             fill = slide.background.fill
             fill.solid()

@@ -263,19 +263,29 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
     logo_uri = _b64_bytes(logo_path, logo_bytes)
     milestone_logo_uri = _b64_bytes(milestone_logo_path, milestone_logo_bytes)
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
+    pitch_dir = project_dir / "output" / "pitch"
     ballroom_3d_path = _resolve_asset(project_dir, untra.get("ballroom_3d"))
     if ballroom_3d_path:
         stage_uri = _b64(ballroom_3d_path)
     elif venue_photo_bytes is not None:
         stage_uri = _b64_bytes(venue_photo_path, venue_photo_bytes)
     else:
-        fallback_stage = (
-            (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png")
-            if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-stage-3d.png").exists()
-            else (default_venues / "stage-auditorium.jpg")
+        verified_pitch_stage = kv_engine.verify_intermediate_png(
+            pitch_dir,
+            pitch_dir / f"{ev_code}-pitch-stage-3d.png",
+            rendered_gate1_fp,
+            strict_on_stale=False,
         )
+        fallback_stage = verified_pitch_stage or (default_venues / "stage-auditorium.jpg")
         stage_uri = _b64(fallback_stage)
-    foyer_uri = _b64(_resolve_asset(project_dir, untra.get("foyer_3d")) or (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png") if (project_dir / "output" / "pitch" / f"{ev_code}-pitch-lobby-3d.png").exists() else (default_venues / "lobby-luxury.jpg"))
+    verified_pitch_lobby = kv_engine.verify_intermediate_png(
+        pitch_dir,
+        pitch_dir / f"{ev_code}-pitch-lobby-3d.png",
+        rendered_gate1_fp,
+        strict_on_stale=False,
+    )
+    foyer_src = _resolve_asset(project_dir, untra.get("foyer_3d")) or verified_pitch_lobby or (default_venues / "lobby-luxury.jpg")
+    foyer_uri = _b64(foyer_src)
 
     primary = theme["primary"]
     accent = theme["accent"]
@@ -706,7 +716,40 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         out_dir = project_dir / "output" / "gate1-kv" / f"v{ver_num}-{fp_short}"
         pdf_name = f"{ev_code}-gate1-kv-v{ver_num}-{fp_short}.pdf"
         overview_name = f"gate1-kv-v{ver_num}-{fp_short}-overview.png"
-        work_dir = out_dir
+
+        # Nếu thư mục bản xuất này đã có snapshot hợp lệ nguyên vẹn + PDF -> tái sử dụng, tuyệt đối không ghi đè làm hỏng bản đã duyệt
+        existing_pdf = out_dir / pdf_name
+        existing_snap = out_dir / "snapshot"
+        if existing_pdf.is_file() and (existing_snap / "manifest.json").is_file():
+            try:
+                kv_engine.load_verified_snapshot(project_dir, str(existing_snap), rendered_gate1_fp)
+                rel_snap = str(existing_snap.relative_to(project_dir)).replace("\\", "/")
+                reg = kv_engine.record_gate1_export(
+                    project_dir,
+                    version=ver_num,
+                    fingerprint=rendered_gate1_fp,
+                    pdf_path=str(existing_pdf),
+                    snapshot_dir=rel_snap,
+                    cycle_version=cycle_version,
+                )
+                existing_ov = out_dir / overview_name
+                return {
+                    "mode": "gate1_kv",
+                    "version": ver_num,
+                    "cycle_version": cycle_version,
+                    "pdf": str(existing_pdf),
+                    "overview": str(existing_ov) if existing_ov.is_file() else None,
+                    "slides_dir": str(out_dir / "slides-png"),
+                    "snapshot_dir": str(existing_snap),
+                    "kv_fingerprint": rendered_gate1_fp,
+                    "registered": reg["registered"],
+                    "stale_cycle": reg["stale_cycle"],
+                    "reused_existing": True,
+                }
+            except PermissionError:
+                pass
+
+        work_dir = out_dir.parent / f".gate1-staging-{os.getpid()}-{uuid.uuid4().hex[:8]}"
     else:
         slides_to_render = slides_html
         slide_names = [
@@ -749,9 +792,9 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
         sheet = qa.build_contact_sheet(slide_pngs, work_dir / overview_name)
 
         if gate1_only:
-            snap_dir = out_dir / "snapshot"
+            staged_snap = work_dir / "snapshot"
             kv_engine.write_gate1_snapshot(
-                snapshot_dir=snap_dir,
+                snapshot_dir=staged_snap,
                 event=event,
                 version=ver_num,
                 cycle_version=cycle_version,
@@ -759,12 +802,32 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 asset_bytes=rendered_asset_bytes,
                 asset_exts=rendered_asset_exts,
             )
-            rel_snap = str(snap_dir.relative_to(project_dir)).replace("\\", "/")
+            kv_engine.load_verified_snapshot(project_dir, str(staged_snap), rendered_gate1_fp)
+
+            with kv_engine.project_lock(project_dir):
+                reused = False
+                if (out_dir / pdf_name).is_file() and (out_dir / "snapshot" / "manifest.json").is_file():
+                    try:
+                        kv_engine.load_verified_snapshot(project_dir, str(out_dir / "snapshot"), rendered_gate1_fp)
+                        reused = True
+                    except PermissionError:
+                        reused = False
+                if reused:
+                    shutil.rmtree(work_dir, ignore_errors=True)
+                else:
+                    if out_dir.exists():
+                        shutil.rmtree(out_dir)
+                    os.replace(work_dir, out_dir)
+
+            final_pdf = out_dir / pdf_name
+            final_snap = out_dir / "snapshot"
+            final_ov = out_dir / overview_name
+            rel_snap = str(final_snap.relative_to(project_dir)).replace("\\", "/")
             reg = kv_engine.record_gate1_export(
                 project_dir,
                 version=ver_num,
                 fingerprint=rendered_gate1_fp,
-                pdf_path=str(pdf_path),
+                pdf_path=str(final_pdf),
                 snapshot_dir=rel_snap,
                 cycle_version=cycle_version,
             )
@@ -772,13 +835,14 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
                 "mode": "gate1_kv",
                 "version": ver_num,
                 "cycle_version": cycle_version,
-                "pdf": str(pdf_path),
-                "overview": str(sheet) if sheet else None,
-                "slides_dir": str(png_dir),
-                "snapshot_dir": str(snap_dir),
+                "pdf": str(final_pdf),
+                "overview": str(final_ov) if final_ov.is_file() else None,
+                "slides_dir": str(out_dir / "slides-png"),
+                "snapshot_dir": str(final_snap),
                 "kv_fingerprint": rendered_gate1_fp,
                 "registered": reg["registered"],
                 "stale_cycle": reg["stale_cycle"],
+                "reused_existing": reused,
             }
 
         # Gate 2: xác thực lại phê duyệt KV lẫn dữ kiện sự kiện vẫn khớp bản đã dựng trước khi công bố
@@ -834,6 +898,6 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
             "approved_snapshot_dir": approved_bundle["snapshot_dir"],
         }
     except Exception:
-        if not gate1_only and work_dir.exists():
+        if work_dir.exists() and work_dir != out_dir:
             shutil.rmtree(work_dir, ignore_errors=True)
         raise
