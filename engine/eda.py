@@ -180,7 +180,7 @@ def cmd_adapt(args: list[str]) -> int:
     sheet_items: list[tuple[str, Path]] = []
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = composer.launch_chromium(pw)
         for key in target_keys:
             preset = presets.get_preset(key)
             w, h = preset["w"], preset["h"]
@@ -372,11 +372,11 @@ def cmd_pitch(args: list[str]) -> int:
 
 def cmd_untra_deck(args: list[str]) -> int:
     if not args:
-        print("Dùng: eda untra-deck <project_dir> [--force]")
+        print("Dùng: eda untra-deck <project_dir>")
         return 1
     pdir = Path(args[0]).resolve()
     try:
-        res = untra_deck.build_untra_9slide_deck(pdir, gate1_only=False, force=("--force" in args))
+        res = untra_deck.build_untra_9slide_deck(pdir, gate1_only=False)
     except PermissionError as e:
         print(str(e))
         return 2

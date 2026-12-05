@@ -212,7 +212,7 @@ def apply_kv_assets(
 
 
 def is_kv_approved(event: dict) -> bool:
-    return bool((event.get("kv_approval") or {}).get("approved"))
+    return (event.get("kv_approval") or {}).get("approved") is True
 
 
 def set_kv_decision(project_dir: Path, approved: bool, note: str = "") -> dict:

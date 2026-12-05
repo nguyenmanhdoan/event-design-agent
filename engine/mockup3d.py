@@ -215,7 +215,7 @@ def build_posm_showcase(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        br = pw.chromium.launch()
+        br = composer.launch_chromium(pw)
         pg = br.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
         pg.set_content(doc, wait_until="networkidle")
         pg.evaluate("document.fonts.ready")
@@ -328,7 +328,7 @@ def build_pitch_deck(
 
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        br = pw.chromium.launch()
+        br = composer.launch_chromium(pw)
         pg = br.new_page(viewport={"width": 1920, "height": 1080})
         pg.set_content(doc, wait_until="networkidle")
         pg.evaluate("document.fonts.ready")

@@ -19,10 +19,15 @@ from __future__ import annotations
 import base64
 import html
 import io
+import os
 from pathlib import Path
 
 import qrcode
 import qrcode.image.svg
+
+
+def launch_chromium(playwright):
+    return playwright.chromium.launch(channel=os.environ.get("EDA_CHROMIUM_CHANNEL") or None)
 
 
 THEMES = {

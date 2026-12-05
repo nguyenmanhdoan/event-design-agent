@@ -10,9 +10,11 @@ Mọi hạng mục trong Proposal **BẮT BUỘC** liên kết thành một mạ
 * **Big Idea** -> chia thành **3 Chương cảm xúc (3-Act Narrative Arc)**.
 * **3 Chương cảm xúc** -> quyết định **Biểu tượng thị giác của Key Visual**, **Hành trình vật lý của khách mời từ Foyer vào Sân khấu**, **Đạo cụ tương tác**, **Lịch trình Phần Lễ**, và **Phân cảnh Storyboard của Tiết mục Mở màn & Key Moment**.
 
-## 2. Stage 0 — Nghiên cứu Sâu Bằng `/deep-research` (4 Nhánh Song Song)
+## 2. Stage 0 — Nghiên cứu Sâu 4 Nhánh (Dual-Runtime)
 
-Trước khi viết một chữ Concept nào, chạy `/deep-research` 4 nhánh độc lập và xuất ra `research-brief.md` (có trích dẫn nguồn sơ cấp):
+Trước khi viết một chữ Concept nào, thu thập đủ 4 nhóm dữ kiện và xuất ra `research-brief.md` (có trích dẫn nguồn sơ cấp):
+* **Trên Google Antigravity:** Chạy `/deep-research` song song 4 nhánh độc lập (bỏ qua nhánh nào đã có đủ dữ kiện xác thực trong Brief).
+* **Trên OpenAI Codex / môi trường khác:** Đối chiếu Brief khách hàng và dùng công cụ tìm kiếm có sẵn trong phiên để bổ sung đầy đủ 4 nhóm dữ kiện.
 
 1. **DNA Thương hiệu & Dữ kiện lõi:** Ngành hàng chủ lực (VD: 4–5 mảng kinh doanh), số công ty thành viên, năm thành lập -> **mốc năm chính xác**, giá trị cốt lõi thật (VD: *Trust – Innovation – Sustainability*), thành tựu năm gần nhất, thông điệp lãnh đạo, mã màu và hình khối nhận diện trong logo.
 2. **Lịch sử sự kiện 2–3 năm trước của chính khách hàng:** Theme, bảng màu, sân khấu và hoạt động cũ -> lập **Danh sách cấm lặp lại**.

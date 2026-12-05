@@ -62,7 +62,7 @@ def run_vdp_batch(
     png_files: list[tuple[str, Path]] = []
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = composer.launch_chromium(pw)
         page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=2)
 
         for idx, row in enumerate(rows, 1):

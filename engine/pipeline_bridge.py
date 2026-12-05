@@ -102,7 +102,7 @@ def export_video_pack(
     made = []
 
     with sync_playwright() as pw:
-        br = pw.chromium.launch()
+        br = composer.launch_chromium(pw)
         pg = br.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
         for sc in scenes:
             sid = (sc.get("scene_id") or "SC-01").strip()

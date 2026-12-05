@@ -1,6 +1,8 @@
 # Art-Directed Prompt Architecture & Live Canva Export Workflow
 
-Tài liệu bắt buộc dùng cho **Gate 0.1 (Duyệt Prompt KV)**, **Giai đoạn 3 (Thiết kế không gian tuần tự)** và **Giai đoạn 4B (Xuất bản chỉnh sửa trực tiếp trên Canva qua MCP `canva_canva`)**.
+Tài liệu bắt buộc dùng cho **Gate 0.1 (Duyệt Prompt KV)**, **Giai đoạn 3 (Thiết kế không gian tuần tự)** và **Giai đoạn 4B (Bàn giao thiết kế Canva có thể chỉnh sửa trên cả Google Antigravity và OpenAI Codex)**.
+
+> **Nguyên tắc bảo toàn đa nền tảng:** Khi cập nhật công cụ Canva cho một nền tảng, chỉ chỉnh đúng tiểu mục của nền tảng đó (`3.1` cho Antigravity hoặc `3.2` cho Codex), **không xóa hoặc ghi đè nhánh còn lại**.
 
 ## 1. Gate 0.1 — Chuẩn Viết Prompt Key Visual 3D (Ít Nhất 2 Option Khác Biệt)
 
@@ -37,8 +39,11 @@ Sau khi **Gate 1 (KV + Logo Mốc Năm)** được duyệt (`eda.cmd kv approve`
 * **Bước 3.6 — Minh họa Storyboard Tiết mục Mở màn & 2 Option Key Moment:** Sinh hình minh họa sân khấu cho các hồi cao trào (Mở màn 3–4 Hồi + Option 1 & Option 2 Key Moment) đồng bộ 100% thiết kế Sân khấu ở Bước 3.5.
 * **Bước 3.7 — Standee (3 mẫu 800×2000mm) & Bộ POSM đồng bộ:** Áp Master KV và hệ typography đã chốt sang Standee Welcome/Guide/Map, Phiếu Lucky Draw, Thẻ BTC, Poster và Thư mời.
 
-## 3. Giai đoạn 4B — Kết nối Canva MCP Xuất Bản Chỉnh Sửa Trực Tiếp
+## 3. Giai đoạn 4B — Bàn giao Canva Chỉnh Sửa Được (Dual-Runtime)
 
+Chọn đúng nhánh công cụ tương ứng với môi trường đang chạy, sau đó thực hiện bước kiểm duyệt chung ở mục 3.3.
+
+### 3.1. Nhánh Google Antigravity (MCP `canva_canva`)
 Sử dụng trực tiếp MCP **`canva_canva`** đã đăng nhập trên Google Antigravity để xuất bản **Canva Presentation** cho phép người dùng mở lên sửa chữ, đổi ảnh, chỉnh bố cục ngay lập tức:
 
 1. **Xác minh tài khoản & Brand Kit:**
@@ -58,3 +63,15 @@ Sử dụng trực tiếp MCP **`canva_canva`** đã đăng nhập trên Google 
    * Trả trực tiếp **đường link Canva** cho người dùng kiểm tra và chỉnh sửa tay bất kỳ lúc nào.
    * Khi cần sửa hàng loạt chữ, đổi ảnh slide hoặc cập nhật tiêu đề bằng AI -> dùng MCP `edit-design` (hoặc skill `canva-edit-design`).
    * Khi cần rà soát độ lệch màu/font -> dùng skill `canva-brand-check`; khi cần nhân bản nhanh ra các khổ mạng xã hội -> dùng `canva-resize-for-social-media`.
+
+### 3.2. Nhánh OpenAI Codex (Canva Connector)
+Sử dụng kết nối Canva có sẵn trong phiên Codex:
+
+1. Xác định đúng tài khoản Canva đang kết nối. Dùng công cụ nhập thiết kế Canva khi cần giữ nguyên nội dung của tệp PPTX.
+2. Truyền tệp dưới dạng tham chiếu tệp được connector hỗ trợ; chỉ dùng URL khi tệp đã có URL công khai được phép sử dụng.
+3. Nếu người dùng yêu cầu dựng thiết kế Canva mới từ brief, dùng công cụ tạo thiết kế `Presentation`, đưa đầy đủ nội dung, thứ tự slide và hướng thiết kế vào `brief`, đồng thời truyền Brand Kit hoặc tài nguyên qua các trường công cụ hiện tại công bố.
+
+### 3.3. Kiểm duyệt bàn giao chung (Bắt buộc trên mọi nền tảng)
+* Mở bản Canva để kiểm tra dấu tiếng Việt, độ khớp bố cục và phần văn bản có thể sửa trước khi bàn giao link cho người dùng.
+* Hình phối cảnh 3D và ảnh Master KV được giữ nguyên dưới dạng lớp hình ảnh sắc nét.
+* Nếu phiên hiện tại không thể nhập hoặc khởi tạo tệp trên Canva, bàn giao ngay tệp PPTX và bộ PDF đã kiểm tra.

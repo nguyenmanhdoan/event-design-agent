@@ -12,7 +12,9 @@ description: >-
 
 # Event Design Agent — Quy trình Khép Kín Có Cổng Duyệt Prompt & Xuất Canva
 
-Công cụ CLI nằm tại `bin/eda.cmd` (Windows) hoặc `bin/eda` (macOS/Linux). Nếu máy mới chưa cài `.venv`, chạy `setup.ps1` một lần duy nhất.
+> **Nguyên tắc đa nền tảng (Dual-Runtime):** Tài liệu này phục vụ đồng thời **Google Antigravity** và **OpenAI Codex**. Khi cập nhật cấu hình công cụ cho một nền tảng (tại Giai đoạn 0 hoặc 4B), chỉ chỉnh đúng nhánh của nền tảng đó và **cấm xóa nhánh còn lại**.
+
+Công cụ CLI nằm tại `bin/eda.cmd` (Windows) hoặc `bin/eda` (macOS/Linux). Nếu máy chưa có môi trường, chạy `setup.ps1` với Python có sẵn. Trên Windows, dùng `EDA_VENV_PYTHON` để chọn Python đã có các gói trong `requirements.txt`. Nếu dùng Chrome hoặc Edge có sẵn thay Chromium của Playwright, đặt `EDA_CHROMIUM_CHANNEL` thành `chrome` hoặc `msedge`. Kiểm tra bằng `eda.cmd doctor`.
 Đọc đầy đủ 3 tài liệu cốt lõi khi đến đúng giai đoạn:
 * Cấu trúc dữ liệu CLI: `references/event-schema.md`
 * Khung kể chuyện 5 Phần & 3 Chương chuẩn Untra Group: [references/storytelling-proposal-playbook.md](./references/storytelling-proposal-playbook.md)
@@ -27,9 +29,13 @@ Công cụ CLI nằm tại `bin/eda.cmd` (Windows) hoặc `bin/eda` (macOS/Linux
 
 ---
 
-## GIAI ĐOẠN 0: NGHIÊN CỨU SÂU KHÁCH HÀNG & ĐỐI THỦ (`/deep-research`)
+## GIAI ĐOẠN 0: NGHIÊN CỨU SÂU KHÁCH HÀNG & ĐỐI THỦ
 
-Chạy `/deep-research` song song 4 nhánh theo [storytelling-proposal-playbook.md](./references/storytelling-proposal-playbook.md) và xuất `research-brief.md`:
+Thu thập đủ 4 nhóm dữ kiện theo [storytelling-proposal-playbook.md](./references/storytelling-proposal-playbook.md) và xuất `research-brief.md` theo đúng nhánh nền tảng đang chạy:
+* **Trên Google Antigravity:** Chạy `/deep-research` song song 4 nhánh độc lập để đối chiếu nguồn sơ cấp (nếu Brief đã đủ một phần, chỉ chạy sâu các nhánh còn thiếu).
+* **Trên OpenAI Codex (hoặc phiên không có `/deep-research`):** Dùng công cụ tìm kiếm và nguồn gốc có sẵn trong phiên; nếu Brief đã đủ dữ kiện thì chỉ xác minh các điểm còn thiếu.
+
+Bốn nhóm dữ kiện bắt buộc phải khóa trong `research-brief.md`:
 1. **DNA Thương hiệu & Cột mốc:** Ngành hàng cốt lõi, số công ty thành viên, mốc năm chính xác, giá trị cốt lõi, thành tựu năm gần nhất, mã màu hex & hình khối logo.
 2. **Lịch sử sự kiện 2–3 năm trước của chính khách hàng:** Khóa danh sách theme/màu/sân khấu cũ để cấm lặp lại.
 3. **Benchmark 3–5 đối thủ cùng ngành:** Tìm khoảng trống khác biệt (White Space) về sân khấu, công nghệ trình diễn và trải nghiệm check-in.
@@ -104,7 +110,7 @@ Khóa chặt **Visual Anchor** của Master KV đã duyệt. **Tuyệt đối kh
 2. Xuất bộ kỹ thuật, PPTX, Pre-press CMYK & VDP:
    ```powershell
    eda.cmd untra-deck "<thư-mục-dự-án>"                                 # Bộ 9 slide kỹ thuật chuẩn Untra Group
-   eda.cmd pptx "<thư-mục-dự-án>"                                       # File PPTX 16:9 sửa được
+   eda.cmd pptx "<thư-mục-dự-án>"                                       # PPTX 16:9 chỉnh sửa được gồm 3 slide tóm tắt
    eda.cmd adapt "<thư-mục-dự-án>" --cmyk                               # File in Pre-press CMYK + bleed/crop marks
    eda.cmd resize "<thư-mục-dự-án>" --presets story_9x16,facebook_cover,youtube_thumbnail,zalo_cover
    eda.cmd video-pack "<thư-mục-dự-án>" [--scenes scenes.csv]           # PNG trong suốt theo Scene ID
@@ -112,9 +118,16 @@ Khóa chặt **Visual Anchor** của Master KV đã duyệt. **Tuyệt đối kh
    eda.cmd vdp "<thư-mục-dự-án>" --preset lucky_draw_150x70 --from 1 --to 300 --cmyk
    ```
 
-### 4B. Đẩy trực tiếp sang Canva để chỉnh sửa ngay (qua MCP `canva_canva`)
-Thực hiện theo [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 3):
-1. Xác minh kết nối Canva (`get-logged-in-account-details`, `list-brand-kits`).
-2. Upload toàn bộ ảnh KV/3D đã duyệt (từ Gate 1 & 3.1–3.6) và tài sản thương hiệu lên thư viện Canva qua **`create-upload-url`** (HTTP POST raw bytes `application/octet-stream`).
-3. Gọi **`create-design`** (`format: "Presentation"`, `outline` đúng 5 Phần – 3 Chương, `references` chứa các asset ID đã upload, `brand_kit_id` nếu có) để sinh **Canva Presentation chỉnh sửa trực tiếp 100%** và gửi link Canva cho người dùng.
-4. Hỗ trợ chỉnh sửa tiếp trực tiếp trên link Canva bằng `edit-design` (`canva-edit-design`) và kiểm tra chuẩn thương hiệu bằng `canva-brand-check`.
+Nếu brief yêu cầu toàn bộ deck chỉnh sửa được, dùng công cụ soạn trình chiếu có sẵn để dựng đủ số slide và kiểm tra bản xuất. Lệnh `eda pptx` chỉ tạo bản tóm tắt 3 slide gồm Key Visual, Concept và thông số sự kiện.
+
+### 4B. Bàn giao Canva chỉnh sửa được (Dual-Runtime)
+Thực hiện đúng nhánh theo nền tảng đang chạy theo [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 3):
+* **Nhánh Google Antigravity (MCP `canva_canva`):**
+  1. Xác minh tài khoản & Brand Kit (`get-logged-in-account-details`, `list-brand-kits`).
+  2. Upload toàn bộ ảnh KV/3D đã duyệt (từ Gate 1 & 3.1–3.6) và tài sản thương hiệu lên Canva qua `create-upload-url` (HTTP POST raw bytes `application/octet-stream`).
+  3. Gọi `create-design` (`format: "Presentation"`, `outline` đúng 5 Phần – 3 Chương, `references` chứa các asset ID đã upload, `brand_kit_id` nếu có) để sinh **Canva Presentation chỉnh sửa trực tiếp 100%** và gửi link Canva cho người dùng.
+  4. Chỉnh sửa tinh trực tiếp bằng `edit-design` (`canva-edit-design`) và kiểm tra chuẩn thương hiệu bằng `canva-brand-check`.
+* **Nhánh OpenAI Codex (Canva connector):**
+  1. Xác định đúng tài khoản Canva và dùng công cụ nhập thiết kế Canva có sẵn trong phiên khi cần giữ nội dung của PPTX (truyền tệp qua tham chiếu tệp được connector hỗ trợ; chỉ dùng URL khi đã có URL công khai hợp lệ).
+  2. Nếu dựng thiết kế Canva mới từ brief, gọi công cụ tạo `Presentation`, đưa nội dung, thứ tự slide và định hướng vào `brief`, kèm Brand Kit/tài nguyên theo trường công cụ công bố.
+* **Kiểm tra chung & phương án dự phòng:** Mở bản Canva kiểm tra dấu tiếng Việt, bố cục và lớp văn bản chỉnh sửa được trước khi bàn giao; nếu phiên hiện tại không thể chuyển tệp vào Canva thì bàn giao bộ PPTX và PDF đã kiểm tra.

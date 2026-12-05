@@ -105,7 +105,7 @@ def run_batch_variants(
     sheet_items: list[tuple[str, Path]] = []
 
     with sync_playwright() as pw:
-        br = pw.chromium.launch()
+        br = composer.launch_chromium(pw)
         pg = br.new_page(viewport={"width": w, "height": h}, device_scale_factor=2 if max(w, h) <= 1600 else 1)
         for idx, row in enumerate(rows, 1):
             ev_copy = copy.deepcopy(event)

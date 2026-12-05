@@ -117,11 +117,10 @@ def _banquet_svg(layout_cfg: dict, primary: str, accent: str) -> str:
     return f'<svg viewBox="0 0 1060 540" style="width:100%;height:100%;display:block">{"".join(elems)}</svg>'
 
 
-def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None, force: bool = False) -> dict:
+def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version: int | None = None) -> dict:
     event = json.loads((project_dir / "event.json").read_text(encoding="utf-8"))
-    if not force:
-        content_lock.enforce_lock(event)
-    if not gate1_only and not force and not kv_engine.is_kv_approved(event):
+    content_lock.enforce_lock(event)
+    if not gate1_only and not kv_engine.is_kv_approved(event):
         raise PermissionError(
             "[GATE 1 CHẶN] Chưa duyệt Key Visual! Quy trình bắt buộc:\n"
             "  1) Chạy `eda gate1 <project_dir>` để xuất Slide 01 (Concept + Logo vinh danh) & Slide 02 (Master KV) trình duyệt.\n"
@@ -625,7 +624,7 @@ def build_untra_9slide_deck(project_dir: Path, gate1_only: bool = False, version
 
     slide_pngs: list[tuple[str, Path]] = []
     with sync_playwright() as pw:
-        br = pw.chromium.launch()
+        br = composer.launch_chromium(pw)
         pg = br.new_page(viewport={"width": 1920, "height": 1080}, device_scale_factor=1)
         pg.goto(html_path.as_uri(), wait_until="networkidle")
         pg.evaluate("document.fonts.ready")

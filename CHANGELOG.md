@@ -2,6 +2,17 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.1.1] - 2026-12-05
+
+### Added
+* **Hỗ trợ Dual-Runtime (Google Antigravity + OpenAI Codex) không xung đột:** Tách rõ hai nhánh thực thi tại Giai đoạn 0 (`/deep-research` 4 nhánh trên Antigravity vs công cụ tìm kiếm có sẵn trên Codex) và Giai đoạn 4B (`canva_canva` MCP chi tiết cho Antigravity vs Canva connector cho Codex), kèm nguyên tắc cấm xóa nhánh còn lại trong `SKILL.md` và `references/prompt-architecture-and-canva.md`.
+* **Tái sử dụng trình duyệt & Python có sẵn trên Windows:** Bổ sung hàm `composer.launch_chromium()` hỗ trợ `EDA_CHROMIUM_CHANNEL` (`chrome` / `msedge`) trên 6 module render (`eda.py`, `mockup3d.py`, `pipeline_bridge.py`, `reuse.py`, `untra_deck.py`, `vdp.py`) và ưu tiên `EDA_VENV_PYTHON` trong `bin/eda.cmd`.
+* **Đồng bộ chọn đích trong `install-skill.ps1`:** Thêm tham số `-Target antigravity | codex | all` (mặc định `all`) để chủ động đẩy bản cập nhật từ repo nguồn sang từng môi trường mà không ghi đè ngoài ý muốn.
+
+### Fixed
+* **Siết chặt khóa duyệt Gate 1 (`eda untra-deck`):** Gỡ cờ `--force` khỏi lệnh xuất 9 slide kỹ thuật và sửa kiểm tra trạng thái duyệt trong `engine/kv_engine.py` sang so sánh chặt `is True`, chặn tuyệt đối việc xuất deck khi KV chưa được duyệt hoặc bị từ chối.
+* **Làm rõ đầu ra CLI:** Ghi chú chính xác `eda.cmd pptx` xuất 3 slide tóm tắt chỉnh sửa được (KV, Concept, Thông số), còn `eda.cmd untra-deck` xuất bộ kỹ thuật 9 slide định dạng PDF.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

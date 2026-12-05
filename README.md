@@ -9,14 +9,18 @@ Skill sản xuất ấn phẩm sự kiện, Key Visual 3D, Pitching Proposal Dec
 - **Đổ dữ liệu biến đổi hàng loạt (VDP):** Đọc trực tiếp `.csv` / `.xlsx` để xuất hàng loạt thẻ đeo VIP có mã QR vector, bộ slide diễn giả 16:9 và phiếu Lucky Draw đánh số nhảy.
 - **Pre-press Vector & CMYK PDF:** Chữ, logo SVG và mã QR giữ nguyên dạng vector; tự động gắn tràn lề (bleed), dấu xén 4 góc (crop marks), tỉ lệ 1:10 cho khổ lớn trên 1m, lớp đường cắt `CutContour` và bản in CMYK.
 
-## Cài đặt nhanh (Windows)
+## Cài đặt & đồng bộ nhanh (Windows)
 ```powershell
 git clone https://github.com/nguyenmanhdoan/event-design-agent.git
 cd event-design-agent
 .\setup.ps1
-.\install-skill.ps1
+
+# Đồng bộ chọn lọc theo nền tảng (mặc định: all)
+.\install-skill.ps1 -Target antigravity   # Chỉ cập nhật .agents/skills/event-design-agent
+.\install-skill.ps1 -Target codex         # Chỉ cập nhật ~/.codex/skills/event-design-agent
+.\install-skill.ps1 -Target all           # Đồng bộ cả Antigravity và Codex
 ```
-Lệnh `install-skill.ps1` sẽ tự động cài skill vào `~/.codex/skills/event-design-agent` (cho Codex) và đồng bộ vào `.agents/skills/event-design-agent` (cho Antigravity).
+Trên Windows, có thể tái sử dụng Python và trình duyệt có sẵn thay vì cài mới bằng biến môi trường `EDA_VENV_PYTHON` (đường dẫn tới `python.exe` đã có các gói trong `requirements.txt`) và `EDA_CHROMIUM_CHANNEL` (`chrome` hoặc `msedge`).
 
 ## Lệnh CLI cơ bản
 ```powershell
