@@ -532,6 +532,8 @@ def cmd_pitch(args: list[str]) -> int:
         print(f"     Phối cảnh Sảnh Check-in:   {res['lobby_3d']}")
     print(f"     Bảng trưng bày POSM/VIP:   {res['posm_showcase']}")
     print(f"     Pitching Deck 16:9 (PDF):  {res['pitch_deck_pdf']}")
+    for sk in res.get("skipped_optional") or []:
+        print(f"     [BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] {sk['item']}: {sk['reason']}")
     return 0
 
 

@@ -2,6 +2,14 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.3.5] - 2026-12-05
+
+### Fixed
+* **Đồng nhất quy tắc bỏ qua an toàn cho toàn bộ ảnh phụ trợ POSM & VDP trong `eda pitch` (`engine/mockup3d.py`, `engine/eda.py`):** Thẻ VIP (`vdp-badge_vip_9x13`) và voucher (`vdp-voucher_dl`) áp dụng cùng quy tắc với ảnh POSM phụ trợ (`backdrop`, `standee`, `invitation`, `hashtag`): chỉ nạp khi khớp `kv-manifest.json` và SHA-256 của KV đang duyệt; nếu còn ảnh thuộc KV cũ hoặc manifest sai cấu trúc, hệ thống bỏ qua không đưa vào deck thay vì dừng lệnh với mã `2`, đồng thời trả về trường `skipped_optional` và in rõ `[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV]` cho từng mục bị bỏ qua.
+
+### Tests
+* **Mở rộng bộ kiểm thử hồi quy (`tests/test_pitch_and_manifest_regression.py`):** Bổ sung ca kiểm tra thư mục VDP thẻ VIP thuộc KV cũ và voucher có `kv-manifest.json` sai cấu trúc khi ảnh sân khấu đã hợp lệ (đạt mã thoát `0`, không đưa ảnh lỗi vào POSM showcase, in đủ cảnh báo mục bị bỏ qua) và ca chọn đúng ảnh VDP hợp lệ khi tồn tại song song tệp cũ trong cùng thư mục.
+
 ## [2.3.4] - 2026-12-05
 
 ### Fixed

@@ -388,12 +388,21 @@ def generate_pitch_package(
 
     def _probe_stage_dir(
         cand_root: Path,
-    ) -> tuple[tuple[Path, bytes] | None, tuple[Path, bytes] | None, PermissionError | None]:
+    ) -> tuple[
+        tuple[Path, bytes] | None,
+        tuple[Path, bytes] | None,
+        PermissionError | None,
+        list[dict[str, str]],
+    ]:
         cand_png = cand_root / "png"
         found_holding: tuple[Path, bytes] | None = None
         found_led: tuple[Path, bytes] | None = None
         first_err: PermissionError | None = None
-        for slot, fname in (("holding", holding_name), ("led", led_name)):
+        stage_skipped: list[dict[str, str]] = []
+        for slot, preset_label, fname in (
+            ("holding", "holding_slide_16x9", holding_name),
+            ("led", "led_main_8x4", led_name),
+        ):
             fpath = cand_png / fname
             if not fpath.is_file():
                 continue
@@ -407,12 +416,14 @@ def generate_pitch_package(
                     else:
                         found_led = res
             except PermissionError as err:
+                stage_skipped.append({"item": preset_label, "path": str(fpath), "reason": str(err)})
                 if first_err is None:
                     first_err = err
-        return found_holding, found_led, first_err
+        return found_holding, found_led, first_err, stage_skipped
 
     holding_art: tuple[Path, bytes] | None = None
     led_art: tuple[Path, bytes] | None = None
+    skipped_optional: list[dict[str, str]] = []
     if kv_variant == "auto":
         allowed = kv_engine.allowed_kv_variants(event)
         candidates = [project_dir / "output" / "adapt"] + [
@@ -421,11 +432,12 @@ def generate_pitch_package(
         selected_root: Path | None = None
         last_stale_err: PermissionError | None = None
         for cand_root in candidates:
-            h_art, l_art, cand_err = _probe_stage_dir(cand_root)
+            h_art, l_art, cand_err, stage_skipped = _probe_stage_dir(cand_root)
             if h_art is not None or l_art is not None:
                 selected_root = cand_root
                 holding_art = h_art
                 led_art = l_art
+                skipped_optional.extend(stage_skipped)
                 break
             if cand_err is not None and last_stale_err is None:
                 last_stale_err = cand_err
@@ -442,7 +454,7 @@ def generate_pitch_package(
     else:
         adapt_root = project_dir / "output" / f"adapt-{kv_variant}"
         pitch_dir = project_dir / "output" / f"pitch-{kv_variant}"
-        holding_art, led_art, stage_err = _probe_stage_dir(adapt_root)
+        holding_art, led_art, stage_err, stage_skipped = _probe_stage_dir(adapt_root)
         if holding_art is None and led_art is None:
             if stage_err is not None:
                 raise stage_err
@@ -450,31 +462,55 @@ def generate_pitch_package(
                 f"[PITCH THIẾU ĐẦU VÀO] Không tìm thấy ảnh sân khấu (holding_slide_16x9 hoặc led_main_8x4) hợp lệ tại `{adapt_root}` "
                 f"cho mã KV `{approved_fp[:12]}`. Hãy chạy `eda adapt <project_dir> --kv-variant {kv_variant}` trước khi chạy `eda pitch`."
             )
+        skipped_optional.extend(stage_skipped)
 
     adapt_png = adapt_root / "png"
     stage_art = holding_art or led_art
 
-    # Các ấn phẩm phụ trợ trong cùng thư mục adapt chỉ được nạp khi khớp manifest của KV đang duyệt;
-    # bỏ qua an toàn các tệp cũ còn sót lại sau khi người dùng chỉ xuất lại 1 preset sân khấu.
-    def _optional_adapt_art(filename: str) -> tuple[Path, bytes] | None:
-        return kv_engine.load_verified_intermediate_png(
-            adapt_root, adapt_png / filename, approved_fp, strict_on_stale=False
-        )
+    # Các ấn phẩm phụ trợ (POSM & VDP) chỉ được nạp khi khớp manifest của KV đang duyệt;
+    # bỏ qua an toàn các tệp cũ hoặc manifest hỏng và ghi nhận rõ mục bị bỏ qua.
+    def _optional_adapt_art(label: str, filename: str) -> tuple[Path, bytes] | None:
+        fpath = adapt_png / filename
+        if not fpath.is_file():
+            return None
+        try:
+            return kv_engine.load_verified_intermediate_png(
+                adapt_root, fpath, approved_fp, strict_on_stale=True
+            )
+        except PermissionError as err:
+            skipped_optional.append({"item": label, "path": str(fpath), "reason": str(err)})
+            return None
+
+    def _optional_vdp_art(label: str, vdp_root: Path) -> tuple[Path, bytes] | None:
+        png_dir = vdp_root / "png"
+        if not png_dir.is_dir():
+            return None
+        first_err: tuple[Path, PermissionError] | None = None
+        for cand in sorted(png_dir.glob("*.png")):
+            if not cand.is_file():
+                continue
+            try:
+                res = kv_engine.load_verified_intermediate_png(
+                    vdp_root, cand, approved_fp, strict_on_stale=True
+                )
+                if res is not None:
+                    return res
+            except PermissionError as err:
+                if first_err is None:
+                    first_err = (cand, err)
+        if first_err is not None:
+            skipped_optional.append({"item": label, "path": str(first_err[0]), "reason": str(first_err[1])})
+        return None
 
     pitch_dir.mkdir(parents=True, exist_ok=True)
-    backdrop_art = _optional_adapt_art(f"{ev_code}-backdrop_4x2_5.png")
-    standee_art = _optional_adapt_art(f"{ev_code}-standee_x_60x160.png")
-    inv_art = _optional_adapt_art(f"{ev_code}-invitation_a5_land.png")
-    hash_art = _optional_adapt_art(f"{ev_code}-hashtag_handheld.png")
+    backdrop_art = _optional_adapt_art("backdrop_4x2_5", f"{ev_code}-backdrop_4x2_5.png")
+    standee_art = _optional_adapt_art("standee_x_60x160", f"{ev_code}-standee_x_60x160.png")
+    inv_art = _optional_adapt_art("invitation_a5_land", f"{ev_code}-invitation_a5_land.png")
+    hash_art = _optional_adapt_art("hashtag_handheld", f"{ev_code}-hashtag_handheld.png")
 
-    # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp và dùng trực tiếp bytes đã xác thực
-    badge_root = project_dir / "output" / "vdp-badge_vip_9x13"
-    badge_cand = next(iter(sorted((badge_root / "png").glob("*.png"))), None) if (badge_root / "png").exists() else None
-    badge_art = kv_engine.load_verified_intermediate_png(badge_root, badge_cand, approved_fp, strict_on_stale=True)
-
-    vouch_root = project_dir / "output" / "vdp-voucher_dl"
-    vouch_cand = next(iter(sorted((vouch_root / "png").glob("*.png"))), None) if (vouch_root / "png").exists() else None
-    vouch_art = kv_engine.load_verified_intermediate_png(vouch_root, vouch_cand, approved_fp, strict_on_stale=True)
+    # Chỉ tái sử dụng ảnh VDP nếu mã KV trong kv-manifest.json khớp; bỏ qua an toàn nếu cũ/lỗi manifest và báo rõ
+    badge_art = _optional_vdp_art("badge_vip_9x13", project_dir / "output" / "vdp-badge_vip_9x13")
+    vouch_art = _optional_vdp_art("voucher_dl", project_dir / "output" / "vdp-voucher_dl")
 
     default_venues = Path(__file__).resolve().parent.parent / "templates" / "venues"
     if not (stage_bg_path and stage_bg_path.exists()):
@@ -589,4 +625,5 @@ def generate_pitch_package(
         "lobby_3d": str(lobby_out) if lobby_out else None,
         "posm_showcase": str(posm_out),
         "pitch_deck_pdf": str(deck_pdf),
+        "skipped_optional": skipped_optional,
     }

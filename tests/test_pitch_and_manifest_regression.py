@@ -371,6 +371,83 @@ class TestPitchAndManifestRegression(unittest.TestCase):
             self.assertEqual(holding_calls, 1)
             self.assertEqual(captured["kv_hero"][1], written["REG26-holding_slide_16x9.png"])
 
+    def test_stale_and_malformed_vdp_optional_assets_skipped_with_notice(self):
+        """Stale or structurally invalid VDP badge/voucher folders must be skipped (not fail pitch with rc=2) and reported clearly."""
+        import contextlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "proj"
+            _, new_fp = _setup_approved_project(proj, mode="both")
+            old_fp = "9" * 64
+
+            _write_adapt_dir(
+                proj / "output" / "adapt",
+                "REG26",
+                new_fp,
+                {"holding_slide_16x9": (20, 210, 80)},
+            )
+
+            # Case 1: badge_vip_9x13 has stale KV, voucher_dl has malformed manifest JSON structure
+            badge_dir = proj / "output" / "vdp-badge_vip_9x13"
+            old_badge = _write_png(badge_dir / "png" / "001-vip.png", (210, 20, 20))
+            kv_engine.write_intermediate_manifest(
+                badge_dir,
+                old_fp,
+                file_hashes={"001-vip.png": hashlib.sha256(old_badge).hexdigest()},
+                merge_same_kv=False,
+                png_dir=badge_dir / "png",
+            )
+            vouch_dir = proj / "output" / "vdp-voucher_dl"
+            _write_png(vouch_dir / "png" / "001-voucher.png", (210, 20, 20))
+            (vouch_dir / "kv-manifest.json").write_text("[]", encoding="utf-8")
+
+            captured_posm: dict = {}
+
+            def _capture_posm(event, project_dir, items, out_path: Path):
+                captured_posm.update(items)
+                return _fake_posm_showcase(event, project_dir, items, out_path)
+
+            stdout_buf = io.StringIO()
+            with (
+                mock.patch.object(mockup3d, "build_posm_showcase", side_effect=_capture_posm),
+                mock.patch.object(mockup3d, "build_pitch_deck", side_effect=_fake_pitch_deck_factory({})),
+                contextlib.redirect_stdout(stdout_buf),
+            ):
+                rc = eda.cmd_pitch([str(proj)])
+
+            out_txt = stdout_buf.getvalue()
+            self.assertEqual(rc, 0)
+            self.assertIsNone(captured_posm["badge_vip_9x13"])
+            self.assertIsNone(captured_posm["voucher_dl"])
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] badge_vip_9x13:", out_txt)
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] voucher_dl:", out_txt)
+
+            # Case 2: badge_vip_9x13 updated with a fresh PNG alongside an older stale filename -> fresh verified badge is used!
+            fresh_badge = _write_png(badge_dir / "png" / "002-vip-fresh.png", (30, 190, 240))
+            kv_engine.write_intermediate_manifest(
+                badge_dir,
+                new_fp,
+                file_hashes={"002-vip-fresh.png": hashlib.sha256(fresh_badge).hexdigest()},
+                merge_same_kv=False,
+                png_dir=badge_dir / "png",
+            )
+            captured_posm.clear()
+            stdout_buf2 = io.StringIO()
+            with (
+                mock.patch.object(mockup3d, "build_posm_showcase", side_effect=_capture_posm),
+                mock.patch.object(mockup3d, "build_pitch_deck", side_effect=_fake_pitch_deck_factory({})),
+                contextlib.redirect_stdout(stdout_buf2),
+            ):
+                rc2 = eda.cmd_pitch([str(proj)])
+
+            out_txt2 = stdout_buf2.getvalue()
+            self.assertEqual(rc2, 0)
+            self.assertIsNotNone(captured_posm["badge_vip_9x13"])
+            self.assertEqual(captured_posm["badge_vip_9x13"][1], fresh_badge)
+            self.assertIsNone(captured_posm["voucher_dl"])
+            self.assertNotIn("badge_vip_9x13:", out_txt2)
+            self.assertIn("[BỎ QUA PHỤ TRỢ CHƯA KHỚP KV] voucher_dl:", out_txt2)
+
     def test_snapshot_rejects_injected_file_for_empty_slot(self):
         """Regression guard for v2.3.3: snapshot asset assigned to an empty identity slot must be rejected."""
         with tempfile.TemporaryDirectory() as tmp:
