@@ -84,6 +84,23 @@ Mỗi dự án sự kiện lưu toàn bộ cấu hình trong `<project_dir>/even
       "aisle_side": "1.5 m",
       "table_gap": "1.2 m"
     }
+  },
+  "design_references": {
+    "updated_at": "2026-12-06 21:30:00",
+    "by_category": {
+      "kv": {
+        "notes": "Bố cục thoáng trung tâm, chất liệu vàng champagne sáng và kính rãnh 3D, ánh sáng rim light sang trọng",
+        "files": ["references/kv/mau-01.jpg", "references/kv/mau-02.png"],
+        "updated_at": "2026-12-06 21:30:00"
+      },
+      "stage": {
+        "notes": "Cánh gà đa tầng đối xứng, cầu thang LED 3 bậc, ánh sáng beam ấm",
+        "files": ["references/stage/san-khau-mau.jpg"],
+        "updated_at": "2026-12-06 21:30:00"
+      }
+    }
   }
 }
 ```
+
+> **Lưu ý:** Trường `design_references` (tùy chọn, tạo qua `eda refs save`) chỉ phục vụ bước định hướng viết prompt ở Gate 0.1 và Giai đoạn 3; cập nhật trường này **không** làm sai lệch `content_lock` và **không** làm mất hiệu lực dấu vân tay `kv_approval` đã duyệt.

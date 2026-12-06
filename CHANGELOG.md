@@ -2,6 +2,20 @@
 
 Mọi thay đổi quan trọng của bộ skill `event-design-agent` được ghi nhận tại đây theo chuẩn Semantic Versioning.
 
+## [2.4.0] - 2026-12-06
+
+### Added
+* **Bước Kiểm tra Mẫu Thiết kế Tham khảo (Reference Moodboard Inspection) sau Gate 0 và trước mọi bước viết Prompt (`SKILL.md`, `references/prompt-architecture-and-canva.md`, `references/storytelling-proposal-playbook.md`, `references/event-schema.md`):**
+  * Chuẩn hóa quy trình: *Deep Research -> Gate 0 Ý tưởng ban đầu & 3 Chương -> Soi ảnh mẫu trong thư mục con tham khảo của dự án (`references/`, `tham-khao/`, `moodboard/`...) -> Trích xuất Reference Visual DNA (5 trục, học gu thẩm mỹ không sao chép) -> Gate 0.1 Viết bộ Prompt 2 Option KV kết hợp Deep Research & Mẫu tham khảo*.
+  * Mở rộng quy trình tuần tự **Giai đoạn 3 (3.1–3.7)** thành *Soi mẫu cùng hạng mục -> Viết Prompt đồng bộ KV + mẫu -> Duyệt Prompt -> Render -> Chốt*, đối chiếu từng không gian với thư mục con tương ứng (`welcome-gate/`, `photobooth/`, `stage/`, `posm/`).
+* **Công cụ CLI quét & lưu Reference Visual DNA (`engine/ref_inspector.py`, `engine/eda.py`, `engine/kv_engine.py`, `install-skill.ps1`):**
+  * `eda init` tự động tạo bộ thư mục `references/` gồm 6 thư mục con (`kv/`, `slogan-gala/`, `stage/`, `photobooth/`, `welcome-gate/`, `posm/`) kèm `references/README.md`.
+  * Bổ sung lệnh `eda refs <project_dir> [--category …] [--dir …] [--json]`, `eda refs init <project_dir>` và `eda refs save <project_dir> --category <nhóm> --notes "…" [--files "…"]` hỗ trợ cả tên thư mục tiếng Anh và tiếng Việt (`tham-khao/Sân khấu/`, `Cổng chào/`...), trích xuất kích thước, tỷ lệ, độ sáng và 4 mã màu chủ đạo, chặn vượt phạm vi dự án (`--dir`), lưu an toàn vào `event.json["design_references"]` dưới `project_lock` mà không ảnh hưởng `content_lock` hay dấu vân tay Gate 1.
+  * Tự động nối ghi chú `design_references` theo đúng danh mục vào các hàm sinh prompt (`build_kv_prompt`, `build_anniversary_logo_prompt`, `build_slogan_lockup_prompt`, `build_gala_lockup_prompt`, `build_untra_scene_prompt`).
+
+### Tests
+* **Bổ sung bộ kiểm thử `tests/test_reference_inspector.py`:** Kiểm tra khởi tạo thư mục mẫu không ghi đè README sẵn có, phân loại thư mục tiếng Anh/tiếng Việt, xử lý ảnh lỗi, chặn `--dir` thoát khỏi dự án, bảo toàn `content_lock` và `kv_approval` khi chạy `eda refs save`, và tự động nối ghi chú tham chiếu vào bộ sinh prompt.
+
 ## [2.3.6] - 2026-12-05
 
 ### Tests

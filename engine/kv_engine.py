@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 
 import composer
+import ref_inspector
 
 _HEX_PREFIX_RE = re.compile(r"^[0-9a-f]{8,64}$")
 _SNAPSHOT_ASSET_KEYS = (
@@ -191,7 +192,21 @@ UNTRA_3D_SCENE_PROMPTS = {
 def build_untra_scene_prompt(event: dict, scene_key: str) -> str:
     theme = composer.resolve_theme(event)
     tpl = UNTRA_3D_SCENE_PROMPTS.get(scene_key, UNTRA_3D_SCENE_PROMPTS["gala_ballroom"])
-    return tpl.format(primary=theme["primary"], accent=theme["accent"], bg=theme["bg"])
+    base = tpl.format(primary=theme["primary"], accent=theme["accent"], bg=theme["bg"])
+    cat_map = {
+        "gala_stage_spec": ("stage", "kv", "general"),
+        "gala_ballroom": ("stage", "kv", "general"),
+        "gala_photobooth_spec": ("photobooth", "kv", "general"),
+        "gala_foyer_experience": ("welcome-gate", "photobooth", "general"),
+        "teambuilding_outdoor": ("welcome-gate", "stage", "general"),
+    }
+    ref_cue = ref_inspector.get_reference_prompt_snippet(event, cat_map.get(scene_key, ("stage", "general")))
+    if not ref_cue:
+        return base
+    idx = base.rfind("ZERO text")
+    if idx != -1:
+        return f"{base[:idx]}{ref_cue}{base[idx:]}"
+    return f"{base} {ref_cue}".strip()
 
 
 def build_kv_prompt(event: dict, style_override: str | None = None, ratio: str = "16:9") -> dict:
@@ -199,6 +214,7 @@ def build_kv_prompt(event: dict, style_override: str | None = None, ratio: str =
     bp = STYLE_BLUEPRINTS.get(style_key, STYLE_BLUEPRINTS["corporate_tech"])
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
+    ref_cue = ref_inspector.get_reference_prompt_snippet(event, ("kv", "general"))
 
     prompt = (
         f"Create a high-end {ratio} Event Key Visual background artwork for '{ev.get('name', 'Corporate Event')}'. "
@@ -206,6 +222,7 @@ def build_kv_prompt(event: dict, style_override: str | None = None, ratio: str =
         f"Color palette: base background {theme['bg']}, primary luminous accent {theme['primary']}, "
         f"secondary highlight {theme['accent']}. "
         f"Mood: {bp['mood']}. "
+        f"{ref_cue}"
         f"Composition: Keep the left 58% cleaner and calmer with smooth atmospheric depth as negative space "
         f"for typography overlay; concentrate the richest 3D light sculpture and focal energy on the right 42%. "
         f"CRITICAL: ZERO text, ZERO letters, ZERO numbers, ZERO logos, ZERO watermarks."
@@ -225,12 +242,14 @@ def build_anniversary_logo_prompt(event: dict) -> dict:
     untra = event.get("untra_proposal") or {}
     milestone = untra.get("milestone_badge") or "20 YEARS"
     brand_name = (event.get("brand") or {}).get("name") or ev.get("name") or "CORPORATE"
+    ref_cue = ref_inspector.get_reference_prompt_snippet(event, ("slogan-gala", "kv", "general"))
     prompt = (
         f"Design a bespoke 3D sculptural corporate anniversary emblem logo reading '{milestone}' "
         f"for {brand_name} ({ev.get('name', 'Year End Party & Gala Dinner')}). "
         f"Style: Sleek glossy 3D metallic and layered gradient bevels in primary color {theme['primary']} "
         f"and luminous highlight {theme['accent']}, featuring an upward sweeping dynamic ribbon/leaf/wing stroke "
         f"integrated into the digits symbolizing sustainable growth, breakthrough and triumph, with subtle specular light flares. "
+        f"{ref_cue}"
         f"Composition: Centered isolated emblem on a pure solid clean white background (#FFFFFF) for Concept Slide "
         f"and Key Visual compositing. Crisp professional agency logo craft, ZERO extra small text or watermarks."
     )
@@ -249,12 +268,14 @@ def build_slogan_lockup_prompt(
     theme = composer.resolve_theme(event)
     ev = event.get("event") or {}
     slogan = (slogan_override or ev.get("tagline") or "VỮNG BƯỚC VƯƠN XA").strip()
+    ref_cue = ref_inspector.get_reference_prompt_snippet(event, ("slogan-gala", "kv", "general"))
     prompt = (
         f"Design a bespoke high-craft 3D event title typography lockup ({option_label}) reading '{slogan}' "
         f"with exact Vietnamese diacritics preserved sharply and legibly. "
         f"Art direction ({bp['label']}): sculptural 3D bevel lettering in luminous satin champagne gold, "
         f"clean pearl-white specular highlights, and dynamic brand accent strokes in {theme['primary']} and {theme['accent']}, "
         f"radiating a bright, prestigious, celebratory corporate atmosphere ({bp['mood']}). "
+        f"{ref_cue}"
         f"Composition: Balanced horizontal typographic lockup centered on a pure clean solid dark backdrop ({theme['bg']}) "
         f"or clean isolated background with crisp edges ready for compositing onto the Master Key Visual. "
         f"CRITICAL: Render ONLY the exact words '{slogan}', ZERO extra subtext, ZERO watermarks, ZERO cluttered frames."
@@ -272,12 +293,14 @@ def build_gala_lockup_prompt(
     theme = composer.resolve_theme(event)
     kv = event.get("master_kv") or {}
     label = (gala_text or kv.get("gala_title") or "GALA DINNER").strip()
+    ref_cue = ref_inspector.get_reference_prompt_snippet(event, ("slogan-gala", "kv", "general"))
     prompt = (
         f"Design an exquisite, bright, luxurious stylized typography lockup reading '{label}' for a flagship corporate gala banner. "
         f"Art direction: radiant champagne-gold and bright ivory-pearl metallic lettering blending modern high-fashion editorial serif "
         f"with graceful flowing light-ribbon swashes, crisp sunlit specular highlights, delicate fine stardust glints, "
         f"and harmonious accent reflections in {theme['primary']} and {theme['accent']}. "
         f"Tone: bright, fresh, celebratory, opulent and refined — never heavy, muddy, or dark. "
+        f"{ref_cue}"
         f"Composition: Compact horizontal crest/lockup isolated cleanly on a pure solid backdrop ({theme['bg']}) "
         f"so it pairs effortlessly with the Master Key Visual and Program Slogan on Gala Dinner LED screens and backdrops. "
         f"CRITICAL: Render ONLY the exact text '{label}', ZERO extra words, ZERO watermarks, ZERO cheap neon glow."

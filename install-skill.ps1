@@ -149,6 +149,7 @@ $RequiredFiles = @(
     "engine\prepress.py",
     "engine\presets.py",
     "engine\qa.py",
+    "engine\ref_inspector.py",
     "engine\reuse.py",
     "engine\vdp.py",
     "engine\brand_kit.py",

@@ -2,12 +2,13 @@
 name: event-design-agent
 description: >-
   Hệ thống thiết kế & xây dựng Pitching Proposal Sự kiện có câu chuyện xuyên suốt
-  chuẩn Untra Group (từ Deep Research -> Gate 0 Concept 3 Chương -> Gate 0.1
-  Duyệt ít nhất 2 Prompt Option KV 3D chi tiết -> Gate 1 Demo KV & Logo Mốc Năm
-  -> Giai đoạn 3 Tuần tự Prompt-Duyệt-Render từng không gian theo Guest Journey
-  -> Giai đoạn 4 Xuất 9 Slide kỹ thuật, CMYK/VDP & đẩy trực tiếp sang Canva
-  Presentation chỉnh sửa được qua Canva MCP). Tương thích Google Antigravity,
-  Codex và Claude Code.
+  chuẩn Untra Group (từ Deep Research -> Gate 0 Concept 3 Chương -> Kiểm tra Mẫu
+  Thiết kế Tham khảo trong thư mục dự án -> Gate 0.1 Duyệt ít nhất 2 Prompt
+  Option KV 3D kết hợp Deep Research & Mẫu tham khảo -> Gate 1 Demo KV & Logo
+  Mốc Năm -> Giai đoạn 3 Tuần tự Soi mẫu-Prompt-Duyệt-Render từng không gian
+  theo Guest Journey -> Giai đoạn 4 Xuất 9 Slide kỹ thuật, CMYK/VDP & đẩy trực
+  tiếp sang Canva Presentation chỉnh sửa được qua Canva MCP). Tương thích Google
+  Antigravity, Codex và Claude Code.
 ---
 
 # Event Design Agent — Quy trình Khép Kín Có Cổng Duyệt Prompt & Xuất Canva
@@ -20,12 +21,13 @@ Công cụ CLI nằm tại `bin/eda.cmd` (Windows) hoặc `bin/eda` (macOS/Linux
 * Khung kể chuyện 5 Phần & 3 Chương chuẩn Untra Group: [references/storytelling-proposal-playbook.md](./references/storytelling-proposal-playbook.md)
 * Kiến trúc Prompt 7 lớp, chuỗi thiết kế tuần tự 3.1–3.7 & kết nối Canva MCP: [references/prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md)
 
-## QUY TẮC BẤT BIẾN (4 CỔNG DUYỆT BẮT BUỘC — CẤM LÀM Ồ ẠT SƠ SÀI)
+## QUY TẮC BẤT BIẾN (5 CỔNG KIỂM SOÁT BẮT BUỘC — CẤM LÀM Ồ ẠT HOẶC VIẾT PROMPT MÙ)
 
 1. **Không viết Concept mù:** Chạy `/deep-research` (hoặc nhận đủ Brief thật) trước khi đề xuất Big Idea — mọi biểu tượng, con số và phân cảnh phải gắn với DNA thật của doanh nghiệp.
-2. **Gate 0 (Chốt Câu chuyện & Concept 3 Chương):** Duyệt Big Idea, 3 Chương cảm xúc và Mood & Tone trước khi viết prompt thiết kế.
-3. **Gate 0.1 (Chốt Prompt 7 Lớp — Ít Nhất 2 Option KV Khác Biệt):** Bắt buộc trình bày **ít nhất 2 Prompt chi tiết 7 lớp** cho 2 Option Key Visual khác hẳn nhau về hình tượng ẩn dụ (+ Prompt Logo Mốc Năm 3D) để người dùng **duyệt prompt trước** rồi mới sinh ảnh Gate 1.
-4. **Gate 1 (Key Visual First — Khóa cứng `kv_approval.approved = true`) & Giai đoạn 3 Tuần Tự:** **TUYỆT ĐỐI KHÔNG nhảy cóc sang không gian/POSM** trước khi duyệt ảnh KV (`ExitCode=2`). Sau khi duyệt Gate 1, triển khai **tuần tự từng không gian (3.1 -> 3.7)**: *Xuất Prompt đồng bộ KV -> Duyệt Prompt -> Render ảnh -> Duyệt ảnh -> Sang mục tiếp theo*.
+2. **Gate 0 (Chốt Câu chuyện & Concept 3 Chương):** Duyệt Big Idea, 2 Option Slogan, 3 Chương cảm xúc và Mood & Tone trước khi bước vào khâu định hướng thị giác.
+3. **Kiểm tra Mẫu Thiết kế Tham khảo (Reference Moodboard Check — BẮT BUỘC sau Gate 0 & trước mọi bước viết Prompt):** Quét và **xem trực tiếp bằng mắt** các ảnh mẫu trong thư mục con tham khảo của dự án (`references/`, `tham-khao/`, `moodboard/`...) mà khách hàng mong muốn; trích xuất **Reference Visual DNA** (bố cục, khoảng thở, chất liệu, ánh sáng, kiểu chữ) rồi mới tổng hợp cùng ý tưởng Deep Research để viết prompt. **Học gu thẩm mỹ & cấu trúc, tuyệt đối không sao chép y nguyên mẫu gốc.**
+4. **Gate 0.1 (Chốt Prompt 7 Lớp — Ít Nhất 2 Option KV Khác Biệt):** Bắt buộc trình bày **ít nhất 2 Prompt chi tiết 7 lớp** cho 2 Option Key Visual khác hẳn nhau về hình tượng ẩn dụ (kết hợp DNA Deep Research + Reference Visual DNA, kèm Prompt 2 Option Slogan, Cụm `"GALA DINNER"` và Logo Mốc Năm 3D) để người dùng **duyệt prompt trước** rồi mới sinh ảnh Gate 1.
+5. **Gate 1 (Key Visual First — Khóa cứng `kv_approval.approved = true`) & Giai đoạn 3 Tuần Tự:** **TUYỆT ĐỐI KHÔNG nhảy cóc sang không gian/POSM** trước khi duyệt ảnh KV (`ExitCode=2`). Sau khi duyệt Gate 1, triển khai **tuần tự từng không gian (3.1 -> 3.7)**: *Soi mẫu tham khảo cùng hạng mục -> Xuất Prompt đồng bộ KV + mẫu -> Duyệt Prompt -> Render ảnh -> Duyệt ảnh -> Sang mục tiếp theo*.
 
 ---
 
@@ -51,9 +53,28 @@ Bốn nhóm dữ kiện bắt buộc phải khóa trong `research-brief.md`:
 * **Mood & Tone + Định hướng cụm `"GALA DINNER"`:** Chốt 3 từ khóa cảm xúc, bảng màu hex khóa cứng và phong cách cách điệu **sang trọng, tươi sáng** cho cụm chữ `"GALA DINNER"` (có thể bật/tắt hoặc đổi tên nhãn tùy chương trình).
 * **DỪNG TẠI GATE 0:** Chờ người dùng chốt Big Idea, 2 Option Slogan & Storyline 3 Chương.
 
+### Bước Kiểm tra Mẫu Thiết kế Tham khảo (Reference Moodboard Check — Bắt buộc trước Gate 0.1)
+Ngay sau khi chốt **Gate 0** (ý tưởng ban đầu từ Deep Research) và **TRƯỚC KHI viết bất kỳ prompt thiết kế nào**, bắt buộc kiểm tra thư mục mẫu tham khảo trong dự án (`<project_dir>/references/` hoặc `tham-khao/`, `mau-tham-khao/`, `moodboard/`):
+1. **Quét danh mục mẫu trong dự án:**
+   ```powershell
+   eda.cmd refs "<thư-mục-dự-án>"
+   # Nếu dự án cũ chưa có bộ thư mục con, tạo nhanh bằng:
+   eda.cmd refs init "<thư-mục-dự-án>"
+   ```
+   Hệ thống tự phân nhóm theo 6 thư mục con (`kv/`, `slogan-gala/`, `stage/`, `photobooth/`, `welcome-gate/`, `posm/`) và trả về kích thước, tỷ lệ, độ sáng cùng bảng màu chủ đạo của từng ảnh mẫu.
+2. **Xem trực tiếp ảnh mẫu bằng mắt (Visual Inspection — Dual-Runtime):**
+   * Mở xem trực tiếp 2–5 ảnh mẫu sát nhất trong nhóm `kv/` và `slogan-gala/` bằng công cụ đọc ảnh sẵn có trong phiên (`read_file` trên Antigravity hoặc công cụ xem ảnh tương ứng trên Codex).
+   * Nếu thư mục tham khảo đang **trống**, thông báo rõ đường dẫn `<project_dir>/references/` và **hỏi nhanh người dùng** có muốn bổ sung ảnh mẫu khách hàng mong muốn trước khi viết prompt hay tiếp tục thuần theo Deep Research.
+3. **Chốt Reference Visual DNA (5 trục) & lưu vào dự án:**
+   * Phân tích ngắn gọn 5 trục từ mẫu đã xem: *(1) Bố cục & khoảng thở · (2) Ngôn ngữ hình khối & chất liệu · (3) Ánh sáng & độ sáng tổng thể · (4) Phong cách Typography · (5) Điểm giữ theo gu khách vs. Điểm biến tấu 100% theo DNA thương hiệu từ Deep Research (không sao chép mẫu gốc)*.
+   * Lưu tóm tắt để các lệnh sinh prompt tự động nối vào đúng hạng mục (không ảnh hưởng `content_lock` hay dấu vân tay Gate 1):
+     ```powershell
+     eda.cmd refs save "<thư-mục-dự-án>" --category kv --notes "<tóm tắt bố cục, chất liệu, ánh sáng từ mẫu>" --files "references/kv/mau-1.jpg,references/kv/mau-2.jpg"
+     ```
+
 ### Gate 0.1 — Tạo & Duyệt Bộ Prompt 2 Option KV + 2 Option Slogan + Cụm `"GALA DINNER"` (Bắt buộc trước khi sinh ảnh)
-Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 1) và soạn đầy đủ cho **Option 1** và **Option 2**:
-* **2 Prompt Key Visual 3D nền (7 lớp):** Hai hình tượng ẩn dụ khác biệt rõ rệt, đủ 7 lớp (*Core Metaphor · 16:9 Spatial Depth · High-Craft 3D Materials · Cinematic Lighting/Camera · Brand Hex Palette Lock · Clean Negative Space · Negative Constraints*), kèm **Visual Rationale tiếng Việt**.
+Sau khi Gate 0 được duyệt và đã hoàn tất **Kiểm tra Mẫu Thiết kế Tham khảo**, đọc [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 0.5 & Mục 1) và soạn đầy đủ cho **Option 1** và **Option 2** trên nền kết hợp **Ý tưởng sau Deep Research + Reference Visual DNA của mẫu khách chọn**:
+* **2 Prompt Key Visual 3D nền (7 lớp + Tham chiếu mẫu):** Hai hình tượng ẩn dụ khác biệt rõ rệt, đủ 7 lớp (*Core Metaphor · 16:9 Spatial Depth · High-Craft 3D Materials · Cinematic Lighting/Camera · Brand Hex Palette Lock · Clean Negative Space · Negative Constraints*), bám sát chuẩn bố cục/ánh sáng/chất liệu từ ảnh mẫu đã soi nhưng độc bản theo DNA doanh nghiệp, kèm **Visual Rationale tiếng Việt** (nêu rõ ảnh mẫu nào đã tham chiếu và phần nào đã biến tấu).
 * **2 Prompt Cụm Slogan chương trình cách điệu 3D:** Tương ứng với 2 Option Slogan đã chốt ở Gate 0 (có thể gọi nhanh `eda.cmd kv slogan-prompt <dir> --option 1|2 --slogan "..."`), tách nền sạch để ghép lên KV.
 * **Prompt Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng:** Chữ 3D ánh vàng champagne / ngọc trai sáng sang trọng đồng bộ màu nhấn thương hiệu (`eda.cmd kv gala-prompt <dir> --text "GALA DINNER"`), chỉ bật cho các hạng mục đêm tiệc Gala Dinner (tùy biến tắt khi chương trình không có Gala).
 * **Prompt riêng cho Logo Mốc Năm 3D** (nếu là sự kiện kỷ niệm 5, 10, 15, 20, 25 năm...).
@@ -91,17 +112,17 @@ Sau khi Gate 0 được duyệt, đọc [prompt-architecture-and-canva.md](./ref
 
 ---
 
-## GIAI ĐOẠN 3: THIẾT KẾ KHÔNG GIAN TUẦN TỰ & KỊCH BẢN 5 PHẦN (PROMPT -> DUYỆT -> RENDER)
+## GIAI ĐOẠN 3: THIẾT KẾ KHÔNG GIAN TUẦN TỰ & KỊCH BẢN 5 PHẦN (SOI MẪU -> PROMPT -> DUYỆT -> RENDER)
 
-Khóa chặt **Visual Anchor** của Master KV đã duyệt. **Tuyệt đối không sinh ảnh ồ ạt một lượt.** Chạy cuốn chiếu **Done-Before-Next** theo đúng [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 2) — mỗi mục đều trình **Prompt chi tiết đồng bộ KV -> Chờ duyệt Prompt -> Render hình -> Chờ chốt -> Sang mục kế**:
+Khóa chặt **Visual Anchor** của Master KV đã duyệt. **Tuyệt đối không sinh ảnh ồ ạt một lượt.** Trước mỗi không gian, chạy `eda.cmd refs "<thư-mục-dự-án>" --category <nhóm>` và xem trực tiếp ảnh mẫu khách bỏ trong thư mục con tương ứng (`welcome-gate/`, `photobooth/`, `stage/`, `posm/`) nếu có, sau đó chạy cuốn chiếu **Done-Before-Next** theo đúng [prompt-architecture-and-canva.md](./references/prompt-architecture-and-canva.md) (Mục 2) — mỗi mục đều trình **Prompt chi tiết đồng bộ KV + Mẫu tham khảo -> Chờ duyệt Prompt -> Render hình -> Chờ chốt -> Sang mục kế**:
 
-* **3.1:** 3D Top View & Không gian Foyer dẫn lối
-* **3.2:** Cổng chào 3D (Welcome Gate)
-* **3.3:** Vách Lịch sử nối liền Vách Tri ân tương tác
-* **3.4:** Photobooth 3D (6.000 × 3.000 × 1.000 mm)
-* **3.5:** Sân khấu 3D & Phối cảnh Ballroom / Sảnh thật (kèm đạo cụ Kinetic / cầu LED bàn tiệc nối vào Key Moment)
-* **3.6:** Storyboard chi tiết 3–4 Hồi *(Nội dung · LED/Laser · Vũ công/MC)* + ảnh minh họa cho **Tiết mục Mở màn** & **2 Option Key Moment** theo ngân sách
-* **3.7:** Bộ Standee (3 mẫu 800×2000mm), Bộ POSM đồng bộ, đề xuất **Nhân sự/Nghệ sĩ** (MC, Ca sĩ, Band, DJ) & Hồ sơ năng lực Untra Group
+* **3.1:** 3D Top View & Không gian Foyer dẫn lối *(soi `references/welcome-gate/` nếu có)*
+* **3.2:** Cổng chào 3D (Welcome Gate) *(soi `references/welcome-gate/` nếu có)*
+* **3.3:** Vách Lịch sử nối liền Vách Tri ân tương tác *(soi `references/photobooth/` nếu có)*
+* **3.4:** Photobooth 3D (6.000 × 3.000 × 1.000 mm) *(soi `references/photobooth/` nếu có)*
+* **3.5:** Sân khấu 3D & Phối cảnh Ballroom / Sảnh thật (kèm đạo cụ Kinetic / cầu LED bàn tiệc nối vào Key Moment) *(soi `references/stage/` nếu có)*
+* **3.6:** Storyboard chi tiết 3–4 Hồi *(Nội dung · LED/Laser · Vũ công/MC)* + ảnh minh họa cho **Tiết mục Mở màn** & **2 Option Key Moment** theo ngân sách *(soi `references/stage/` nếu có)*
+* **3.7:** Bộ Standee (3 mẫu 800×2000mm), Bộ POSM đồng bộ, đề xuất **Nhân sự/Nghệ sĩ** (MC, Ca sĩ, Band, DJ) & Hồ sơ năng lực Untra Group *(soi `references/posm/` nếu có)*
 
 ---
 

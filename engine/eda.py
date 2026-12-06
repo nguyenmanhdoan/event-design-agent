@@ -9,7 +9,8 @@ Commands:
   Bước 1 — Key Visual First (Bắt buộc duyệt trước Bước 2):
     eda init <project_dir> --name "Tên sự kiện" [--theme yep_gala_milestone|teambuilding_outdoor|corporate_tech|luxury_gala|…]
     eda brief-import <project_dir> --file brief.md|brief.json        Nối Agent Content (nhập Brief CT-/TASK- & tự khóa chữ)
-    eda kv prompt|logo-prompt <project_dir> [--style …]
+    eda refs [init|save] <project_dir> [--category …] [--dir …]      Quét & lưu Visual DNA từ thư mục mẫu thiết kế tham khảo
+    eda kv prompt|logo-prompt|slogan-prompt|gala-prompt <project_dir> [--style …]
     eda kv set <project_dir> [--bg <KV>] [--milestone-logo <logo_năm>] [--venue-photo <ảnh_sảnh_thật>] [--overlay "…"]
     eda gate1 <project_dir> [--v N]                                  Xuất Slide 01 Concept + Slide 02 Master KV trình duyệt
     eda kv approve|reject <project_dir> --note "…"
@@ -50,6 +51,7 @@ import pipeline_bridge
 import prepress
 import presets
 import qa
+import ref_inspector
 import reuse
 import untra_deck
 import vdp
@@ -89,6 +91,7 @@ def cmd_init(args: list[str]) -> int:
     (pdir / "assets").mkdir(exist_ok=True)
     (pdir / "data").mkdir(exist_ok=True)
     (pdir / "output").mkdir(exist_ok=True)
+    ref_dir = ref_inspector.ensure_reference_folders(pdir)
 
     name = _opt(args, "--name", "VIETNAM INNOVATION SUMMIT 2026")
     theme = _opt(args, "--theme", "corporate_tech")
@@ -147,6 +150,7 @@ def cmd_init(args: list[str]) -> int:
     )
     print(f"[OK] Đã khởi tạo dự án sự kiện tại: {pdir}")
     print(f"     Cấu hình nguồn duy nhất: {pdir / 'event.json'}")
+    print(f"     Thư mục mẫu tham khảo:   {ref_dir} (kv, slogan-gala, stage, photobooth, welcome-gate, posm)")
     print(f"     Dữ liệu mẫu VDP: {pdir / 'data' / 'guests.csv'}, {pdir / 'data' / 'speakers.csv'}")
     return 0
 
@@ -715,6 +719,85 @@ def cmd_pptx(args: list[str]) -> int:
     return 0
 
 
+def cmd_refs(args: list[str]) -> int:
+    if not args:
+        print(
+            "Dùng:\n"
+            "  eda refs <project_dir> [--category kv|slogan-gala|stage|photobooth|welcome-gate|posm|general] [--dir <thư_mục_con>] [--json]\n"
+            "  eda refs init <project_dir>\n"
+            "  eda refs save <project_dir> --notes \"<tóm tắt Visual DNA>\" [--category kv|...] [--files \"rel1,rel2\"]"
+        )
+        return 1
+
+    sub = args[0]
+    if sub == "init":
+        if len(args) < 2:
+            print("Dùng: eda refs init <project_dir>")
+            return 1
+        pdir = Path(args[1]).resolve()
+        pdir.mkdir(parents=True, exist_ok=True)
+        ref_dir = ref_inspector.ensure_reference_folders(pdir)
+        print(f"[OK] Đã tạo bộ thư mục mẫu tham khảo tại: {ref_dir}")
+        print(f"     Các thư mục con: {', '.join(ref_inspector.DEFAULT_REF_SUBDIRS)}")
+        return 0
+
+    if sub == "save":
+        if len(args) < 2:
+            print("Dùng: eda refs save <project_dir> --notes \"<tóm tắt Visual DNA>\" [--category kv] [--files \"rel1,rel2\"]")
+            return 1
+        pdir = Path(args[1]).resolve()
+        rest = args[2:]
+        cat = _opt(rest, "--category", "kv") or "kv"
+        notes = _opt(rest, "--notes", "") or ""
+        files_raw = _opt(rest, "--files", "") or ""
+        files_list = [f.strip() for f in files_raw.split(",") if f.strip()] if files_raw else []
+        try:
+            entry = ref_inspector.save_reference_notes(pdir, cat, notes, files=files_list)
+        except (ValueError, FileNotFoundError) as exc:
+            print(f"[ERROR] {exc}")
+            return 1
+        print(f"[OK] Đã lưu Reference Visual DNA cho nhóm `{cat}` vào {pdir / 'event.json'}:")
+        print(f"     Ghi chú: {entry['notes']}")
+        if entry["files"]:
+            print(f"     Mẫu tham chiếu: {', '.join(entry['files'])}")
+        return 0
+
+    pdir = Path(args[0]).resolve()
+    rest = args[1:]
+    cat = _opt(rest, "--category")
+    custom_dir = _opt(rest, "--dir")
+    as_json = "--json" in rest
+    try:
+        report = ref_inspector.scan_project_references(pdir, category=cat, custom_dir=custom_dir)
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"[ERROR] {exc}")
+        return 1
+
+    if as_json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
+
+    roots_txt = ", ".join(report["scanned_roots"]) if report["scanned_roots"] else "(chưa có thư mục tham khảo)"
+    print(f"[MẪU THIẾT KẾ THAM KHẢO] Dự án: {report['project_dir']}")
+    print(f"  Thư mục đã quét: {roots_txt} | Lọc danh mục: {report['category_filter']} | Tổng ảnh hợp lệ: {report['total']}")
+    if not report["items"]:
+        print("  -> Chưa có ảnh mẫu nào. Bỏ ảnh mẫu khách mong muốn vào `references/kv/`, `references/stage/`, `references/photobooth/`... (hoặc chạy `eda refs init <project_dir>`).")
+    else:
+        for group_cat, entries in report["by_category"].items():
+            print(f"\n  [{group_cat.upper()}] ({len(entries)} mẫu):")
+            for it in entries:
+                cols = ", ".join(it["dominant_colors"])
+                print(
+                    f"    - {it['rel_path']} | {it['width']}x{it['height']} ({it['aspect']}, {it['orientation']}) "
+                    f"| sáng={it['brightness']} ({it['tone']}) | màu={cols}"
+                )
+    if report["errors"]:
+        print("\n  [CẢNH BÁO ẢNH KHÔNG ĐỌC ĐƯỢC]:")
+        for er in report["errors"]:
+            print(f"    - {er['rel_path']}: {er['error']}")
+    return 0
+
+
 def cmd_inspect(args: list[str]) -> int:
     if not args:
         print("Dùng: eda inspect <ảnh1> [ảnh2 ...]")
@@ -767,6 +850,8 @@ def main() -> int:
         return cmd_video_pack(rest)
     if cmd == "pptx":
         return cmd_pptx(rest)
+    if cmd == "refs":
+        return cmd_refs(rest)
     if cmd == "inspect":
         return cmd_inspect(rest)
     print(f"Không có lệnh '{cmd}'.\n{__doc__}")

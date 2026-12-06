@@ -4,14 +4,37 @@ Tài liệu bắt buộc dùng cho **Gate 0.1 (Duyệt Prompt KV)**, **Giai đo�
 
 > **Nguyên tắc bảo toàn đa nền tảng:** Khi cập nhật công cụ Canva cho một nền tảng, chỉ chỉnh đúng tiểu mục của nền tảng đó (`3.1` cho Antigravity hoặc `3.2` cho Codex), **không xóa hoặc ghi đè nhánh còn lại**.
 
+## 0.5. Kiểm tra Mẫu Thiết kế Tham khảo (Reference Moodboard Inspection — Bắt buộc trước Gate 0.1)
+
+Để tránh lỗi viết prompt lệch gu khách hàng, lệch mật độ chi tiết hoặc dựng không gian xa rời chuẩn thực tế, **sau khi hoàn tất Deep Research và chốt ý tưởng ban đầu ở Gate 0**, bắt buộc kiểm tra thư mục con mẫu thiết kế trong dự án trước khi soạn bất kỳ prompt nào:
+
+1. **Cấu trúc thư mục mẫu tham khảo trong dự án (`<project_dir>/references/`):**
+   * Tự động tạo sẵn khi chạy `eda.cmd init` hoặc `eda.cmd refs init <project_dir>` (cũng tự nhận diện các thư mục có sẵn như `tham-khao/`, `mau-tham-khao/`, `moodboard/`, `assets/references/`):
+     * `references/kv/` — Mẫu Key Visual, bố cục, chất liệu đồ họa 3D.
+     * `references/slogan-gala/` — Mẫu chữ cách điệu Slogan, cụm `"GALA DINNER"`, Logo Mốc Năm 3D.
+     * `references/stage/` — Mẫu Sân khấu 3D, cánh gà, màn LED, hệ ánh sáng Ballroom.
+     * `references/photobooth/` — Mẫu Photobooth 3D, Backdrop check-in, Vách Lịch sử / Vách Tri ân.
+     * `references/welcome-gate/` — Mẫu Cổng chào 3D, không gian Foyer dẫn lối, 3D Top View.
+     * `references/posm/` — Mẫu Standee, Thư mời, Thẻ VIP, Voucher, Ấn phẩm in.
+2. **Quy trình soi mẫu 3 nhịp (Scan -> Visual Read -> Distill):**
+   * **Nhịp 1 — Quét danh mục:** Chạy `eda.cmd refs "<thư-mục-dự-án>" [--category kv|slogan-gala|stage|photobooth|welcome-gate|posm]` để xem danh sách tệp, độ phân giải, tỷ lệ, độ sáng (`bright`/`balanced`/`dark`) và 4 mã màu chủ đạo trích xuất từ mẫu.
+   * **Nhịp 2 — Xem trực tiếp bằng mắt:** Mở xem trực tiếp 2–5 ảnh mẫu tiêu biểu nhất của hạng mục sắp viết prompt (`read_file` trên Antigravity hoặc công cụ xem ảnh sẵn có trên Codex). Nếu thư mục trống, hỏi nhanh người dùng có muốn thả ảnh mẫu vào trước khi viết prompt hay không.
+   * **Nhịp 3 — Trích xuất Reference Visual DNA (5 trục) & Lưu vào `event.json`:**
+     1. **Bố cục & Khoảng thở (Layout & Negative Space):** Đối xứng hay bất đối xứng, mật độ chi tiết, vị trí chừa trống cho chữ/logo.
+     2. **Hình khối & Chất liệu (Form & Materiality):** Đường cong mềm hay mảng khối kiến trúc, chất liệu nổi bật (vàng champagne, kính rãnh, kim loại xước, LED viền, mảng xanh...).
+     3. **Ánh sáng & Độ sáng (Lighting & Brightness):** Tươi sáng rực rỡ hay tối sâu sang trọng, hướng nguồn sáng, độ tương phản nền-chủ thể.
+     4. **Phong cách Typography (nếu có mẫu `kv/` hoặc `slogan-gala/`):** Kiểu serif sang trọng, chữ bay bổng hay 3D bevel nổi khối.
+     5. **Nguyên tắc Vàng "Học Gu, Không Sao Chép" (Adapt, Never Clone):** Học chuẩn bố cục, tỷ lệ, chất liệu và độ hoàn thiện ánh sáng từ mẫu khách thích; **thay 100% hình tượng ẩn dụ, mã màu hex thương hiệu và thông điệp bằng kết quả Deep Research + Gate 0**.
+   * Lưu lại ghi chú vào dự án bằng `eda.cmd refs save "<thư-mục-dự-án>" --category <nhóm> --notes "<tóm tắt 5 trục>" --files "<danh sách ảnh đã soi>"` (an toàn, không làm hỏng `content_lock` hay dấu vân tay Gate 1).
+
 ## 1. Gate 0.1 — Chuẩn Viết Prompt Key Visual 3D (Ít Nhất 2 Option Khác Biệt)
 
-Tuyệt đối **CẤM** viết prompt ngắn 1–2 dòng chung chung rồi sinh ảnh ngay. Sau khi người dùng duyệt **Gate 0 (Big Idea + Câu chuyện 3 Chương)**, bắt buộc soạn và trình duyệt **ít nhất 2 Prompt Option Key Visual độc lập** (cộng 1 Prompt **Logo Mốc Năm 3D** nếu là sự kiện kỷ niệm).
+Tuyệt đối **CẤM** viết prompt ngắn 1–2 dòng chung chung rồi sinh ảnh ngay. Sau khi người dùng duyệt **Gate 0 (Big Idea + Câu chuyện 3 Chương)** và hoàn tất **Mục 0.5 (Kiểm tra Mẫu Thiết kế Tham khảo)**, bắt buộc soạn và trình duyệt **ít nhất 2 Prompt Option Key Visual độc lập** (cộng 1 Prompt **Logo Mốc Năm 3D** nếu là sự kiện kỷ niệm) kết hợp hài hòa giữa **DNA từ Deep Research** và **Reference Visual DNA từ mẫu khách mong muốn**.
 
 ### 1.1. Bắt buộc 2 Option đồng bộ đủ 3 lớp: Master KV + Cụm Slogan + Cụm `"GALA DINNER"`
 * **Option 1:** Một ẩn dụ thị giác riêng gắn DNA doanh nghiệp (VD: kiến trúc tương lai + luồng năng lượng hội tụ) đi kèm **Slogan Option 1 cách điệu 3D** và **Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** khớp chất liệu.
 * **Option 2:** Một ẩn dụ thị giác khác biệt hoàn toàn (VD: đoàn tàu / cánh buồm / tinh thể ánh sáng chuyển động về phía chân trời) đi kèm **Slogan Option 2 cách điệu 3D** và **Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** đồng bộ sắc độ.
-* Mỗi Option đi kèm **Visual Rationale (3–4 dòng tiếng Việt)** giải thích từng biểu tượng và cách ghép **2 biến thể tùy biến**:
+* Mỗi Option đi kèm **Visual Rationale (3–4 dòng tiếng Việt)** giải thích từng biểu tượng (nêu rõ ảnh mẫu tham khảo nào trong `references/` đã được đối chiếu, giữ lại điểm mạnh thẩm mỹ nào và biến tấu ra sao theo DNA thương hiệu) và cách ghép **2 biến thể tùy biến**:
   1. **Master Key Visual tổng thể:** Chỉ ghép **Key Visual + Cụm Slogan chương trình** (dùng cho tổng thể chương trình, Teambuilding, POSM chung, ấn phẩm truyền thông).
   2. **Key Visual Banner Gala Dinner:** Ghép **Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** (dùng cho Màn LED Sân khấu Gala, Backdrop Gala, Photobooth Gala).
 
@@ -36,15 +59,15 @@ Mỗi prompt tiếng Anh dùng để sinh ảnh phải ghi đủ 7 lớp chi ti�
 
 Sau khi **Gate 1 (KV + Logo Mốc Năm)** được duyệt đúng mã (`eda.cmd kv approve <dir> --fingerprint <mã-gate1>`), khóa chặt **Visual Anchor** (bảng màu hex, chất liệu chủ đạo, đường cong/hình khối kiến trúc, nguồn sáng của KV đã chọn).
 
-**Cấm render ồ ạt tất cả không gian trong 1 lượt.** Triển khai tuần tự từng hạng mục theo đúng **Guest Journey** — mỗi bước bắt buộc đi qua đủ 2 nhịp *(A: Trình Prompt chi tiết đồng bộ Visual Anchor -> Chờ duyệt -> B: Render hình & chốt xong mới sang bước kế)*:
+**Cấm render ồ ạt tất cả không gian trong 1 lượt.** Trước mỗi không gian, quét và xem trực tiếp mẫu tham khảo trong thư mục con tương ứng (`eda.cmd refs "<dir>" --category <nhóm>`) để bám đúng gu cấu trúc/tỷ lệ khách mong muốn song song với Visual Anchor của Master KV. Triển khai tuần tự từng hạng mục theo đúng **Guest Journey** — mỗi bước bắt buộc đi qua đủ 2 nhịp *(A: Soi mẫu cùng hạng mục + Trình Prompt chi tiết đồng bộ Visual Anchor -> Chờ duyệt -> B: Render hình & chốt xong mới sang bước kế)*:
 
-* **Bước 3.1 — 3D Top View & Không gian Foyer dẫn lối:** Toàn cảnh mặt bằng 3D và đường ánh sáng/đường cong dẫn khách từ cửa vào sảnh.
-* **Bước 3.2 — Cổng chào 3D (Welcome Gate):** Khối kiến trúc hộp đèn logo thương hiệu ngay đầu tuyến ánh sáng, đúng tỷ lệ người đi qua.
-* **Bước 3.3 — Vách Lịch sử nối liền Vách Tri ân tương tác:** Các cột mốc năm lịch sử trên đường cong đồng bộ KV + khu vực khách dán ảnh lấy liền.
-* **Bước 3.4 — Photobooth 3D (6.000 × 3.000 × 1.000 mm):** Bục thảm phát sáng, mảng chất liệu chủ đạo, Logo Mốc Năm 3D nổi và vùng đứng chụp ảnh chuẩn sáng.
-* **Bước 3.5 — Sân khấu 3D & Phối cảnh Ballroom / Sảnh thật:** Góc chính diện & 3/4 có cánh gà 3D, bậc thang LED, màn LED hiển thị Master KV đã duyệt, kết hợp đạo cụ tương tác phục vụ Key Moment (VD: hệ bóng Kinetic trần + quả cầu LED trên từng bàn tiệc). Nếu khách cung cấp ảnh sảnh thật (`venue_photo`), bám sát kiến trúc trần/cột của sảnh đó.
-* **Bước 3.6 — Minh họa Storyboard Tiết mục Mở màn & 2 Option Key Moment:** Sinh hình minh họa sân khấu cho các hồi cao trào (Mở màn 3–4 Hồi + Option 1 & Option 2 Key Moment) đồng bộ 100% thiết kế Sân khấu ở Bước 3.5.
-* **Bước 3.7 — Standee (3 mẫu 800×2000mm) & Bộ POSM đồng bộ:** Áp Master KV và hệ typography đã chốt sang Standee Welcome/Guide/Map, Phiếu Lucky Draw, Thẻ BTC, Poster và Thư mời.
+* **Bước 3.1 — 3D Top View & Không gian Foyer dẫn lối (`references/welcome-gate/`):** Toàn cảnh mặt bằng 3D và đường ánh sáng/đường cong dẫn khách từ cửa vào sảnh.
+* **Bước 3.2 — Cổng chào 3D (Welcome Gate — `references/welcome-gate/`):** Khối kiến trúc hộp đèn logo thương hiệu ngay đầu tuyến ánh sáng, đúng tỷ lệ người đi qua.
+* **Bước 3.3 — Vách Lịch sử nối liền Vách Tri ân tương tác (`references/photobooth/`):** Các cột mốc năm lịch sử trên đường cong đồng bộ KV + khu vực khách dán ảnh lấy liền.
+* **Bước 3.4 — Photobooth 3D (6.000 × 3.000 × 1.000 mm — `references/photobooth/`):** Bục thảm phát sáng, mảng chất liệu chủ đạo, Logo Mốc Năm 3D nổi và vùng đứng chụp ảnh chuẩn sáng.
+* **Bước 3.5 — Sân khấu 3D & Phối cảnh Ballroom / Sảnh thật (`references/stage/`):** Góc chính diện & 3/4 có cánh gà 3D, bậc thang LED, màn LED hiển thị Master KV đã duyệt, kết hợp đạo cụ tương tác phục vụ Key Moment (VD: hệ bóng Kinetic trần + quả cầu LED trên từng bàn tiệc). Nếu khách cung cấp ảnh sảnh thật (`venue_photo`), bám sát kiến trúc trần/cột của sảnh đó.
+* **Bước 3.6 — Minh họa Storyboard Tiết mục Mở màn & 2 Option Key Moment (`references/stage/`):** Sinh hình minh họa sân khấu cho các hồi cao trào (Mở màn 3–4 Hồi + Option 1 & Option 2 Key Moment) đồng bộ 100% thiết kế Sân khấu ở Bước 3.5.
+* **Bước 3.7 — Standee (3 mẫu 800×2000mm) & Bộ POSM đồng bộ (`references/posm/`):** Áp Master KV và hệ typography đã chốt sang Standee Welcome/Guide/Map, Phiếu Lucky Draw, Thẻ BTC, Poster và Thư mời.
 
 ## 3. Giai đoạn 4B — Bàn giao Canva Chỉnh Sửa Được (Dual-Runtime)
 

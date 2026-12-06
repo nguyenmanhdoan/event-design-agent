@@ -33,10 +33,10 @@ Trước khi viết một chữ Concept nào, thu thập đủ 4 nhóm dữ ki�
   * **Chương 1 (Khởi nguồn / Sức mạnh Hội tụ):** Khẳng định nội lực, các lĩnh vực chủ lực và sự hợp lực của tập thể.
   * **Chương 2 (Di sản / Tri ân & Vinh danh):** Nhìn lại cột mốc hình thành, chiếu phim tài liệu, lãnh đạo phát biểu, tri ân nhân viên lâu năm & vinh danh cá nhân/đối tác xuất sắc.
   * **Chương 3 (Bứt phá / Tương lai & Key Moment):** Nghi thức cột mốc bùng nổ có sự tham gia đồng bộ của toàn sảnh tiệc + chia sẻ định hướng năm mới.
-* **Mood & Tone:** Chốt đúng **3 từ khóa cảm xúc** (VD: *Trang trọng · Bền vững · Công nghệ*) kèm bảng ảnh tham chiếu rõ ghi chú *"Hình ảnh chỉ mang tính chất minh họa"*.
+* **Mood & Tone & Mẫu Thiết kế Tham khảo:** Chốt đúng **3 từ khóa cảm xúc** (VD: *Trang trọng · Bền vững · Công nghệ*) kèm bảng ảnh tham chiếu rõ ghi chú *"Hình ảnh chỉ mang tính chất minh họa"*. Ngay sau bước này (trước Gate 0.1), kiểm tra thư mục con tham khảo trong dự án (`references/` hoặc `tham-khao/`) để đồng bộ gu thẩm mỹ khách hàng mong muốn với ý tưởng sau Deep Research trước khi viết prompt.
 
 ### Phần 03 — Thiết kế Không gian Theo Hành trình Khách mời (Guest Journey)
-* **Key Visual (Đề xuất 2 Option độc lập kèm 2 Option Slogan & 2 Biến thể ghép khi pitching mới):**
+* **Key Visual (Đề xuất 2 Option độc lập kèm 2 Option Slogan & 2 Biến thể ghép khi pitching mới — kết hợp Deep Research & Mẫu tham khảo):**
   * **Option 1** & **Option 2** phải khác nhau rõ về hình tượng ẩn dụ (VD: *Option 1: Thành phố tương lai + Luồng năng lượng hội tụ* vs. *Option 2: Đoàn tàu tương lai + Thành phố bền vững*), mỗi Option đi kèm **1 Option Slogan chương trình** riêng và **cụm `"GALA DINNER"` cách điệu sang trọng, tươi sáng** khớp chất liệu.
   * Mỗi Option BẮT BUỘC đi kèm **1 slide Định hướng hình ảnh (Visual Rationale)** giải thích từng biểu tượng và phân tách rõ **2 biến thể tùy biến**: (1) **Master KV tổng thể** (*Key Visual + Cụm Slogan chương trình*) và (2) **KV Banner Gala Dinner** (*Key Visual + Cụm Slogan chương trình + Cụm `"GALA DINNER"`*).
 * **Chuỗi không gian kể chuyện từ ngoài vào trong (Mọi chi tiết phải có lý do kể chuyện):**
